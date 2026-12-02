@@ -66,7 +66,40 @@ Chiavi di storage da preservare: `nebula_settings`, `daemons_favorites`,
 
 ---
 
-## Fase 1 - Backend Rust: esecuzione comandi
+## Fase 1 - Backend Rust: esecuzione comandi (FATTA)
+
+Implementata in `src-tauri/src/cmd.rs`, registrata in `src-tauri/src/lib.rs`.
+Verificato su Linux: `cargo check`, `cargo clippy --all-targets` e `cargo test` (3 test in `cmd.rs`) passano. Il ramo Windows (`cmd /S /C`, `taskkill`) non e' ancora compilato ne' provato.
+
+Contratto IPC per la Fase 2:
+
+```ts
+invoke<{ stdout: string; stderr: string; exitCode: number }>('run_cmd', { cmd })
+
+type StreamEvent =
+  | { event: 'stdout'; data: string }   // una riga, newline inclusa
+  | { event: 'stderr'; data: string }
+  | { event: 'exit'; data: number }     // -1 se terminato da un segnale
+const onEvent = new Channel<StreamEvent>()
+onEvent.onmessage = (msg) => { ... }
+const id = await invoke<number>('spawn_stream', { cmd, onEvent })
+await invoke('stop_stream', { id })     // nessun evento 'exit' dopo lo stop
+```
+
+Dettagli rispetto al piano originale:
+
+- Ogni processo di `spawn_stream` parte in un gruppo dedicato
+  (`process_group(0)`); `stop_stream` e l'uscita dell'app fanno `killpg`
+  con SIGKILL, cosi' muoiono anche `bash` e `sleep` dei cicli
+  `while true`. Su Windows: `taskkill /T /F`.
+- Il registro tiene solo `id -> pid`; il task che attende il processo
+  rimuove l'id prima di inviare `exit`, quindi `stop_stream` dopo la
+  fine naturale e' un no-op.
+- Windows: `cmd /S /C "<cmd>"` con `raw_arg` (nessun escaping di Rust
+  sulle virgolette di `powershell -Command "..."`) e `CREATE_NO_WINDOW`.
+- Il comando di esempio `greet` e' stato rimosso.
+
+Piano originale:
 
 I comandi del frontend sono stringhe shell complete (pipe, `while true; do ...`,
 `pkexec`, `powershell -Command ...`). Neutralino le esegue via shell di sistema.
