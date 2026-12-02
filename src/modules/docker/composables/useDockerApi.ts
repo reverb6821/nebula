@@ -144,7 +144,8 @@ export async function fetchImages(): Promise<DockerImage[]> {
 
 export async function removeImage(id: string, force = true): Promise<void> {
   const args = force ? ['rmi', '-f', assertImageRef(id)] : ['rmi', assertImageRef(id)]
-  await runProgram('docker', args)
+  const { exitCode, stderr } = await runProgram('docker', args)
+  if (exitCode !== 0) throw new Error(stderr.trim() || `Failed to remove image ${id}`)
 }
 
 // ─── Pull ─────────────────────────────────────────────────────────────────────

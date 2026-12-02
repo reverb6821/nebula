@@ -148,6 +148,18 @@ describe('removeImage', () => {
   })
 })
 
+describe('removeImage errori', () => {
+  it('lancia lo stderr di docker se la rimozione fallisce', async () => {
+    mockRunProgram.mockResolvedValue({ stdout: '', stderr: 'conflict: image is being used\n', exitCode: 1 })
+    await expect(removeImage('img1')).rejects.toThrow('conflict: image is being used')
+  })
+
+  it('usa un messaggio di fallback senza stderr', async () => {
+    mockRunProgram.mockResolvedValue({ stdout: '', stderr: '', exitCode: 1 })
+    await expect(removeImage('img1')).rejects.toThrow('Failed to remove image img1')
+  })
+})
+
 describe('pullImage', () => {
   it('segnala connessione, poi ogni riga di output, poi il completamento', async () => {
     mockRunProgram.mockResolvedValue({ stdout: 'Pulling fs layer\nDownload complete', stderr: '', exitCode: 0 })

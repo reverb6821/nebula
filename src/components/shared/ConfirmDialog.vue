@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -9,7 +8,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { buttonVariants } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 
 // Conferma per azioni distruttive (End process, Remove container, Delete image).
 defineProps<{
@@ -21,6 +20,15 @@ defineProps<{
 
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ confirm: [] }>()
+
+// Niente AlertDialogAction: chiude il dialog nel proprio onClick prima di
+// eseguire il nostro, quindi il genitore azzerava l'azione in sospeso (via
+// v-model:open) prima di ricevere `confirm` e non succedeva nulla.
+// Qui `confirm` parte prima, poi il dialog si chiude.
+function confirm() {
+  emit('confirm')
+  open.value = false
+}
 </script>
 
 <template lang="pug">
@@ -31,5 +39,5 @@ AlertDialog(v-model:open="open")
       AlertDialogDescription {{ description }}
     AlertDialogFooter
       AlertDialogCancel(:class="buttonVariants({ variant: 'secondary' })") {{ cancelLabel }}
-      AlertDialogAction(:class="buttonVariants({ variant: 'destructive' })" @click="emit('confirm')") {{ confirmLabel }}
+      Button(variant="destructive" @click="confirm") {{ confirmLabel }}
 </template>
