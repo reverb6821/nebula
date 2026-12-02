@@ -1,20 +1,23 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "nebula",
-  "version": "0.1.0",
-  "identifier": "com.giuseppe.nebula",
+  "productName": "Nebula Dock",
+  "version": "../package.json",
+  "identifier": "com.nebula.dock",
   "build": {
     "beforeDevCommand": "bun run dev",
-    "devUrl": "http://localhost:1420",
+    "devUrl": "http://localhost:5173",
     "beforeBuildCommand": "bun run build",
     "frontendDist": "../dist"
   },
   "app": {
     "windows": [
       {
-        "title": "nebula",
-        "width": 800,
-        "height": 600
+        "label": "main",
+        "title": "Nebula Dock",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 800,
+        "minHeight": 500
       }
     ],
     "security": {

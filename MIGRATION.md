@@ -1,0 +1,221 @@
+# Migrazione Neutralinojs -> Tauri 2
+
+Piano di migrazione di Nebula Dock da Neutralinojs (6.8) a Tauri 2.
+Il frontend (Vue 3 + Pug + Pinia + shadcn-vue + Tailwind 4) resta invariato:
+cambia solo lo strato che parla con il sistema operativo.
+
+Il vecchio progetto resta in `nebula_old/` (ignorato da git) come riferimento
+finche' la migrazione non e' chiusa.
+
+---
+
+## Stato attuale
+
+### Fase 0 - Spostamento frontend (FATTA)
+
+Layout Tauri standard a pacchetto singolo (niente piu' workspace Bun `client/`):
+
+```
+.
+  src/              <- nebula_old/client/src        (codice Vue, invariato)
+  public/           <- nebula_old/client/public
+  e2e/              <- nebula_old/client/e2e
+  docs/screenshots/ <- nebula_old/docs/screenshots
+  index.html        <- nebula_old/client/index.html (rimosso __neutralino_globals.js)
+  env.d.ts, tsconfig*.json, vitest.config.ts, playwright.config.ts,
+  eslint.config.ts, .oxlintrc.json, .oxfmtrc.json, components.json,
+  .editorconfig, .gitattributes, .vscode/, DESIGN.md  <- da nebula_old/client
+  vite.config.ts    config client + opzioni Tauri (clearScreen, envPrefix, watch)
+  package.json      dipendenze del client + @tauri-apps/api, plugin-opener, cli
+  src-tauri/        shell Rust (scaffold Tauri)
+```
+
+Modifiche fatte alla shell:
+
+- `src-tauri/tauri.conf.json`: `productName` "Nebula Dock", `identifier`
+  `com.nebula.dock` (come `applicationId` Neutralino), versione letta da
+  `../package.json`, `devUrl` su `:5173` (stessa porta di Vite e Playwright),
+  finestra `main` 1280x800, minimo 800x500.
+- `src-tauri/Cargo.toml`: nome pacchetto `nebula-dock`.
+- `eslint.config.ts`: ignora `nebula_old/**` e `src-tauri/**`.
+
+Verificato: `bun run type-check`, `bun run build`, `bunx vitest run`
+(41 file, 281 test) passano. `@neutralinojs/lib` e' ancora una dipendenza:
+dentro Tauri l'app gira in "modalita' mock" (le guardie `NL_PORT` restituiscono
+dati vuoti) finche' la Fase 2 non e' completata.
+
+---
+
+## Inventario API Neutralino usate
+
+| API Neutralino | Dove | Sostituto Tauri 2 |
+|---|---|---|
+| `os.execCommand` | `composables/useNeutralinoCmd.ts` (`runCmd`), usato da dashboard, process, daemons, docker | comando Rust `run_cmd` (vedi Fase 1) |
+| `os.spawnProcess`, `os.updateSpawnedProcess`, evento `spawnedProcess` | `useNeutralinoCmd.ts` (`spawnStream`), usato da `useSystemSummary`, `useProcessApi` | comandi Rust `spawn_stream` / `stop_stream` + `Channel` |
+| `storage.getData` / `setData` | `modules/settings/store.ts`, `modules/daemons/store.ts`, `modules/docker/store.ts` | `@tauri-apps/plugin-store` |
+| `os.getPath('documents')`, `filesystem.createDirectory`, `filesystem.writeFile` | `modules/alerts/composables/useAlertExport.ts` | `@tauri-apps/api/path` (`documentDir`) + `@tauri-apps/plugin-fs` (`mkdir`, `writeTextFile`) |
+| `os.showNotification` | `modules/alerts/composables/useAlertNotifications.ts` | `@tauri-apps/plugin-notification` |
+| `init()`, `events.on('windowClose')`, `app.exit()` | `main.ts` | `getCurrentWindow().onCloseRequested()` da `@tauri-apps/api/window` |
+| `window.NL_APPVERSION` | `components/layout/AppSidebar.vue`, `modules/settings/views/SettingsView.vue` | `getVersion()` da `@tauri-apps/api/app` |
+| `window.NL_OS` | `daemons/composables/useDaemonAction.ts`, `docker/composables/useDockerApi.ts` | `platform()` da `@tauri-apps/plugin-os`, oppure `import.meta.env.TAURI_ENV_PLATFORM` |
+| `window.NL_PORT` (guardia runtime) | `useNeutralinoCmd.ts`, alerts | `isTauri()` da `@tauri-apps/api/core` |
+
+Chiavi di storage da preservare: `nebula_settings`, `daemons_favorites`,
+`daemons_view_mode`, `docker_favorites`, `docker_view_mode`
+(`nebula_locale` in `i18n/index.ts` usa gia' `localStorage`: nessuna modifica).
+
+---
+
+## Fase 1 - Backend Rust: esecuzione comandi
+
+I comandi del frontend sono stringhe shell complete (pipe, `while true; do ...`,
+`pkexec`, `powershell -Command ...`). Neutralino le esegue via shell di sistema.
+Per avere parita' senza riscrivere i moduli, il backend espone lo stesso
+contratto di `useNeutralinoCmd`:
+
+1. `src-tauri/src/cmd.rs`
+   - `#[tauri::command] async fn run_cmd(cmd: String) -> Result<CmdResult, String>`
+     esegue `sh -c <cmd>` (Linux/macOS) o `cmd /C <cmd>` (Windows) con
+     `tokio::process::Command`, ritorna `{ stdout, stderr, exitCode }`
+     (serde `rename_all = "camelCase"`).
+   - `#[tauri::command] async fn spawn_stream(cmd: String, on_event: Channel<StreamEvent>) -> Result<u32, String>`
+     avvia il processo, legge stdout/stderr riga per riga e invia
+     `StreamEvent::Stdout(String) | Stderr(String) | Exit(i32)` sul `Channel`.
+     Salva il `Child` in uno stato `Mutex<HashMap<u32, Child>>`.
+   - `#[tauri::command] async fn stop_stream(id: u32)` fa `kill()` del figlio.
+   - Alla chiusura dell'app (`RunEvent::Exit`) uccidere tutti i figli rimasti:
+     sostituisce lo `stopAutoRefresh()` + `app.exit()` di `main.ts`.
+2. `Cargo.toml`: aggiungere `tokio = { version = "1", features = ["process", "io-util", "sync", "macros"] }`.
+3. `lib.rs`: registrare i comandi in `generate_handler!` e lo stato con `.manage(...)`.
+   Rimuovere il comando di esempio `greet`.
+
+Nota sicurezza: `run_cmd` esegue qualsiasi stringa, come faceva
+`os.execCommand` nella `nativeAllowList` Neutralino. L'esposizione non
+peggiora, ma resta ampia. In particolare `useDockerApi.ts` interpola
+`id`/`name` direttamente nel comando (`docker pull ${name}`, `docker rm ${id}`):
+validare questi valori lato frontend gia' in questa migrazione. Passo
+successivo consigliato (fuori da questo piano): sostituire i comandi generici
+con comandi Rust tipizzati (`sysinfo` per risorse/processi, `bollard` per Docker).
+
+---
+
+## Fase 2 - Adapter frontend
+
+Obiettivo: nessun file fuori da `src/composables/` e dai due composable alerts
+cambia firma. Le viste e gli store restano identici.
+
+1. Rinominare `src/composables/useNeutralinoCmd.ts` in `src/composables/useNativeCmd.ts`
+   (stesse esportazioni `runCmd`, `spawnStream`, `CmdResult`, `CmdStream`,
+   `StreamHandlers`). Implementazione con `invoke('run_cmd')`,
+   `invoke('spawn_stream', { cmd, onEvent: new Channel() })`, `invoke('stop_stream')`.
+   Guardia: `if (!isTauri())` -> mock con `console.debug`, come oggi.
+   Aggiornare gli import (9 file: `useSystemSummary`, `useResourcesApi`,
+   `useSensorsApi`, `useFileSystemApi`, `useSystemMeters`, `useProcessApi`,
+   `process/store`, `useDaemonAction`, `useDockerApi`).
+2. Nuovo `src/lib/platform.ts`: `isDesktop()` (`isTauri()`), `isWindows()`,
+   `appVersion` (ref popolato da `getVersion()`, fallback `'0.0.1'`).
+   Sostituire `window.NL_OS` e `window.NL_APPVERSION` nei 4 file elencati sopra.
+3. Nuovo `src/lib/storage.ts` con `getData(key)` / `setData(key, value)` sopra
+   `@tauri-apps/plugin-store` (`load('nebula.json', { autoSave: true })`).
+   Mantiene la semantica Neutralino: `getData` lancia se la chiave manca, cosi'
+   i `try/catch` esistenti negli store funzionano senza modifiche.
+   In browser (dev/E2E) fallback su `localStorage`.
+   Negli store: `import { storage } from '@neutralinojs/lib'` -> `import * as storage from '@/lib/storage'`.
+4. `useAlertExport.ts`: `documentDir()`, `join()`, `mkdir(dir, { recursive: true })`,
+   `writeTextFile()`. Eliminare il blocco di cast `window.Neutralino`.
+5. `useAlertNotifications.ts`: `isPermissionGranted()` / `requestPermission()`
+   una volta, poi `sendNotification({ title, body })`.
+6. `main.ts`: rimuovere `init()`, `events`, `neuApp`. Aggiungere
+   `getCurrentWindow().onCloseRequested(async () => { await processesStore.stopAutoRefresh() })`
+   (solo se `isTauri()`); la finestra si chiude da sola dopo l'handler.
+7. Commento in `components/layout/PageHeader.vue` riga 11: aggiornare
+   "finestra Neutralino" in "finestra Tauri" (finestra decorata, invariato).
+8. Rimuovere `@neutralinojs/lib` da `package.json`.
+9. Aggiornare i test che mockano `@neutralinojs/lib` o `window.NL_*`
+   (9 file: `App.spec.ts`, `daemons/__tests__/*` (2), `docker/__tests__/*` (3),
+   `settings/__tests__/*` (2), `useAlertNotifications.spec.ts`): mockare
+   `@/lib/storage`, `@/lib/platform`, `@tauri-apps/api/core` invece di Neutralino.
+
+---
+
+## Fase 3 - Plugin e permessi Tauri
+
+```bash
+bun tauri add store
+bun tauri add fs
+bun tauri add notification
+bun tauri add os        # solo se si usa platform() invece di TAURI_ENV_PLATFORM
+```
+
+`src-tauri/capabilities/default.json` (permessi minimi):
+
+- `core:default`, `opener:default` (gia' presenti)
+- `store:default`
+- `notification:default`
+- `fs:allow-mkdir`, `fs:allow-write-text-file` con scope `$DOCUMENT/nebula-alerts/**`
+- `os:default` (se usato)
+
+I comandi custom (`run_cmd`, ...) sono permessi di default per l'app; se si
+vuole restringerli alla sola finestra `main` definire un file
+`src-tauri/permissions/` con `allow-run-cmd` ecc.
+
+CSP: oggi `"csp": null`. Impostare almeno
+`default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:`
+e verificare che Unovis/devicon/simple-icons funzionino.
+
+---
+
+## Fase 4 - Migrazione dati utente (opzionale)
+
+Neutralino salvava in `.storage/*.neustorage` accanto al binario (JSON testuale
+per chiave). Tauri store salva in `$APPDATA/com.nebula.dock/nebula.json`.
+Le impostazioni sono poche e non critiche: proposta di NON migrarle
+(l'utente reimposta tema/font e preferiti). Se serve, aggiungere al primo
+avvio un import one-shot in Rust che legge i 5 file `.neustorage` dalla
+cartella del vecchio eseguibile, se esiste.
+
+---
+
+## Fase 5 - Build, release e tooling
+
+1. Icone: `bun tauri icon <sorgente>` richiede un'immagine quadrata (ideale
+   1024x1024). `public/logo.png` e' 150x153: serve un logo sorgente piu'
+   grande e quadrato. Fino ad allora restano le icone Tauri di default.
+2. Bundle Linux: `tauri build` produce gia' AppImage, `.deb` e `.rpm`
+   (`bundle.targets: "all"`). `nebula_old/scripts/build-appimage.sh` e lo
+   script `build:appimage` non servono piu'. Impostare in `tauri.conf.json`
+   `bundle.category`, `shortDescription`, `linux.deb.depends` (es. `policykit-1`
+   per `pkexec`).
+3. Tooling di root da riportare da `nebula_old/`: husky + lint-staged,
+   commitlint (`.commitlint.config.js`), release-it (`bun run release`),
+   `.gitflow`. Configurare release-it per aggiornare anche la versione in
+   `package.json` (Tauri la legge da li').
+4. Documentazione: riscrivere `README.md`, `CLAUDE.md`, `AGENTS.md`,
+   `CONTRIBUTING.md` partendo da quelli in `nebula_old/` sostituendo le parti
+   Neutralino (regola "Neutralino Execution Guard" -> "Tauri guard con
+   `isTauri()`", comandi `neu run` -> `bun tauri dev`). Copiare `LICENSE`.
+5. CI (se presente): installare Rust + dipendenze di sistema Tauri
+   (`webkit2gtk-4.1`, `libayatana-appindicator3`, `librsvg2`) e usare
+   `tauri-apps/tauri-action` per i rilasci.
+
+---
+
+## Fase 6 - Verifica
+
+- `bun run type-check`, `bun run lint`, `bunx vitest run`, `bun run test:e2e`
+  (E2E girano in browser su Vite: devono continuare a passare grazie ai fallback).
+- `bun tauri dev`, controllo manuale per ogni sezione:
+  Dashboard (CPU/RAM/disco/sensori), Processi (stream, kill/renice con
+  `pkexec`), Servizi (systemctl start/stop), Docker (lista, start/stop, logs,
+  pull), Alert (notifica nativa, export JSON in `~/Documents/nebula-alerts/`),
+  Impostazioni (persistenza dopo riavvio), chiusura finestra senza processi
+  `bash` orfani (`pgrep -f STREAM_MARKER`).
+- `bun tauri build` e avvio dell'AppImage prodotto.
+- Rimuovere `nebula_old/` quando tutto sopra passa.
+
+## Prerequisiti macchina
+
+`cargo` non e' installato su questa macchina: serve per `bun tauri dev`.
+Installare con `rustup` e le dipendenze Fedora/Nobara:
+`sudo dnf install webkit2gtk4.1-devel openssl-devel libappindicator-gtk3-devel librsvg2-devel`
+e il gruppo "C Development Tools and Libraries".

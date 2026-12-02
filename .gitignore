@@ -22,3 +22,19 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+coverage
+*.tsbuildinfo
+.eslintcache
+
+# Vitest
+__screenshots__/
+
+# Vite
+*.timestamp-*-*.mjs
+
+# Playwright
+test-results/
+playwright-report/
+
+# Vecchio progetto Neutralino (riferimento locale durante la migrazione)
+nebula_old/
