@@ -1,0 +1,17 @@
+{
+  "$schema": "https://unpkg.com/release-it@20/schema/release-it.json",
+  "git": {
+    "commitMessage": "chore(release): v${version}",
+    "tagName": "v${version}",
+    "requireBranch": "main"
+  },
+  "npm": {
+    "publish": false
+  },
+  "hooks": {
+    "after:bump": [
+      "sed -i 's/^version = \".*\"/version = \"${version}\"/' src-tauri/Cargo.toml",
+      "cd src-tauri && cargo update --workspace --offline"
+    ]
+  }
+}

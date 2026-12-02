@@ -56,6 +56,30 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "category": "Utility",
+    "publisher": "reverb6821",
+    "copyright": "Copyright (c) 2026 reverb6821. MIT License.",
+    "license": "MIT",
+    "homepage": "https://github.com/reverb6821/nebula",
+    "shortDescription": "System monitor and Docker manager for Linux",
+    "longDescription": "Nebula Dock shows live resource usage, running processes and systemd services, manages Docker containers and images, and reports problems through an alert center.",
+    "linux": {
+      "deb": {
+        "depends": [
+          "pkexec | policykit-1"
+        ]
+      },
+      "rpm": {
+        "depends": [
+          "polkit"
+        ]
+      },
+      "pacman": {
+        "depends": [
+          "polkit"
+        ]
+      }
+    }
   }
 }

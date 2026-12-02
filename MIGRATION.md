@@ -295,7 +295,12 @@ e verificare che Unovis/devicon/simple-icons funzionino.
 
 ---
 
-## Fase 4 - Migrazione dati utente (opzionale)
+## Fase 4 - Migrazione dati utente (SALTATA)
+
+Decisione: non migrare i vecchi file `.neustorage`. Al primo avvio della
+versione Tauri le preferenze ripartono dai default.
+
+Piano originale:
 
 Neutralino salvava in `.storage/*.neustorage` accanto al binario (JSON testuale
 per chiave). Tauri store salva in `$APPDATA/com.nebula.dock/nebula.json`.
@@ -306,7 +311,38 @@ cartella del vecchio eseguibile, se esiste.
 
 ---
 
-## Fase 5 - Build, release e tooling
+## Fase 5 - Build, release e tooling (FATTA)
+
+- Icone: generate con `bun tauri icon` da `public/logo.png` portato a 1024x1024
+  (padding trasparente a quadrato e ingrandimento Lanczos). Il sorgente e'
+  150x153: le icone grandi (512, `.icns`) sono morbide. Rigenerarle quando c'e'
+  un logo sorgente ad alta risoluzione: `bun tauri icon <file-1024.png>`, poi
+  cancellare `src-tauri/icons/android` e `src-tauri/icons/ios`.
+- Bundle (`tauri.conf.json`): categoria `Utility`, publisher, licenza MIT,
+  homepage, descrizioni. Dipendenze per `pkexec`: deb `pkexec | policykit-1`,
+  rpm e pacman `polkit` (WebKitGTK e GTK le aggiunge Tauri).
+- `src-tauri/Cargo.toml`: versione `0.0.1`, autore, licenza, repository.
+- Tooling di root: husky 9 (`.husky/pre-commit` -> `bun run lint-staged`,
+  `.husky/commit-msg` -> commitlint), `.lintstagedrc.json` (ESLint su
+  ts/vue, rustfmt su `src-tauri/**/*.rs`), `commitlint.config.cjs` (stesse
+  regole di prima; `.cjs` perche' il pacchetto e' `"type": "module"`),
+  `.release-it.json` (`chore(release): v${version}`, tag `v${version}`, solo
+  da `main`, niente publish npm, hook che allinea la versione in
+  `src-tauri/Cargo.toml` e `Cargo.lock`), `.gitflow`, `LICENSE`.
+  Nota: nel vecchio progetto `huskyrc.json` era in formato husky 4 e non
+  veniva letto da husky 9, quindi gli hook non giravano.
+- Documentazione riscritta per Tauri: `README.md`, `CONTRIBUTING.md`,
+  `CLAUDE.md` (unione di root e client), `AGENTS.md`. Scope commit:
+  `neutralino`/`extensions` sostituiti da `tauri`.
+- CI: il vecchio repository non ne aveva, non aggiunta.
+
+Verificato: `bun tauri build` produce deb, rpm, AppImage e pacman
+(`src-tauri/target/release/bundle/`); dipendenze controllate nei metadati di
+deb e rpm; l'AppImage si avvia e gli stream partono. Hook: commit-msg rifiuta
+"bad message" e accetta "fix(tauri): ok"; lint-staged gira su ESLint e
+rustfmt.
+
+Piano originale:
 
 1. Icone: `bun tauri icon <sorgente>` richiede un'immagine quadrata (ideale
    1024x1024). `public/logo.png` e' 150x153: serve un logo sorgente piu'

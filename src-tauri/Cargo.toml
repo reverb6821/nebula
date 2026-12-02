@@ -1,9 +1,11 @@
 [package]
 name = "nebula-dock"
-version = "0.1.0"
+version = "0.0.1"
 description = "Nebula Dock - system resources and Docker manager"
-authors = ["you"]
+authors = ["reverb6821"]
 edition = "2024"
+license = "MIT"
+repository = "https://github.com/reverb6821/nebula"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
