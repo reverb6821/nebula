@@ -8,15 +8,27 @@
   "permissions": [
     "core:default",
     "opener:default",
+    "allow-run-cmd",
+    "allow-run-program",
+    "allow-spawn-stream",
+    "allow-stop-stream",
     "store:default",
     "notification:default",
     {
       "identifier": "fs:allow-mkdir",
-      "allow": [{ "path": "$DOCUMENT/nebula-alerts" }]
+      "allow": [
+        {
+          "path": "$DOCUMENT/nebula-alerts"
+        }
+      ]
     },
     {
       "identifier": "fs:allow-write-text-file",
-      "allow": [{ "path": "$DOCUMENT/nebula-alerts/*" }]
+      "allow": [
+        {
+          "path": "$DOCUMENT/nebula-alerts/*"
+        }
+      ]
     }
   ]
 }

@@ -231,10 +231,44 @@ cambia firma. Le viste e gli store restano identici.
 
 ---
 
-## Fase 3 - Plugin e permessi Tauri (PARZIALE)
+## Fase 3 - Plugin e permessi Tauri (FATTA)
 
-Plugin e capability fatti in Fase 2. Restano: CSP e, se serve, permessi
-dedicati per i comandi custom.
+Plugin e capability dei plugin fatti in Fase 2. In questa fase:
+
+- Comandi custom: `src-tauri/build.rs` dichiara `run_cmd`, `run_program`,
+  `spawn_stream`, `stop_stream` nell'`AppManifest`. Non sono piu' concessi a
+  ogni finestra per default: li abilitano i permessi `allow-run-cmd`,
+  `allow-run-program`, `allow-spawn-stream`, `allow-stop-stream` nella
+  capability `default` (solo finestra `main`). Una nuova finestra o un
+  contenuto remoto non puo' eseguire comandi senza una capability esplicita.
+- CSP in `tauri.conf.json` (`app.security.csp`):
+  `default-src 'self'; script-src 'self'; style-src 'self';
+  img-src 'self' data: blob:; font-src 'self' data:;
+  connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'self';
+  form-action 'none'; frame-ancestors 'none'`.
+  Nessuna risorsa esterna: font da `@fontsource` (file locali e `data:`),
+  icone da `simple-icons` (SVG nel bundle), grafici Unovis in SVG.
+- `devCsp`: uguale, piu' `'unsafe-inline'` sugli stili (Vite inietta i CSS
+  come `<style>`) e `ws://localhost:5173` per l'HMR. Su Linux `tauri dev`
+  carica l'URL di Vite senza applicare la CSP (verificato), quindi va provata
+  sulla build.
+
+Verifica fatta con `bun tauri build --debug --no-bundle` e una sonda
+temporanea (rimossa) che registrava gli eventi `securitypolicyviolation` e
+visitava tutte le route: nessuna violazione su Panoramica, Processi, Servizi,
+Docker, Alert, Preferenze; il controllo positivo (un `<img>` verso
+`https://example.com`) viene bloccato; IPC e stream funzionano con la CSP
+attiva.
+
+Attenzione per il futuro: `componentToString` in
+`src/components/ui/chart/utils.ts` (tooltip shadcn per Unovis) genera HTML con
+attributi `style` inseriti via `innerHTML`, che `style-src 'self'` blocca.
+Oggi non e' usato; se si aggiungono tooltip ai grafici serve
+`'unsafe-inline'` in `style-src` e
+`"dangerousDisableAssetCspModification": ["style-src"]` (con un nonce nella
+direttiva i browser ignorano `'unsafe-inline'`).
+
+Piano originale:
 
 ```bash
 bun tauri add store
