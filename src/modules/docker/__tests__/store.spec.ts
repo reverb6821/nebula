@@ -5,10 +5,10 @@ import { flushPromises } from '@vue/test-utils'
 import { useDockerStore } from '@/modules/docker/store'
 import type { DockerContainer, DockerImage } from '@/types/docker'
 
-vi.mock('@neutralinojs/lib', () => ({
+vi.mock('@/lib/storage', () => ({
   storage: {
-    getData: vi.fn<typeof import('@neutralinojs/lib')['storage']['getData']>().mockRejectedValue(new Error('NE_ST_NOSTKEY')),
-    setData: vi.fn<typeof import('@neutralinojs/lib')['storage']['setData']>().mockResolvedValue(undefined),
+    getData: vi.fn<typeof import('@/lib/storage')['storage']['getData']>().mockRejectedValue(new Error('NE_ST_NOSTKEY')),
+    setData: vi.fn<typeof import('@/lib/storage')['storage']['setData']>().mockResolvedValue(undefined),
   },
 }))
 
@@ -305,8 +305,8 @@ describe('useDockerStore', () => {
   })
 
   describe('viewMode', () => {
-    it('è persistito su Neutralino.storage al cambio', async () => {
-      const { storage } = await import('@neutralinojs/lib')
+    it('è persistito sullo storage al cambio', async () => {
+      const { storage } = await import('@/lib/storage')
       const store = useDockerStore()
       await flushPromises()
 

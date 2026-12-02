@@ -3,22 +3,22 @@ import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 
-// Mock di @neutralinojs/lib: in ambiente jsdom non esiste window.NL_PORT,
-// quindi la vera libreria non funzionerebbe comunque — mockiamo solo il
-// namespace storage, che è l'unica parte usata da questo store.
-vi.mock('@neutralinojs/lib', () => ({
+// Mock di @/lib/storage: l'unica dipendenza di persistenza dello store.
+// Cosi' i test controllano letture/scritture senza toccare localStorage
+// ne' il plugin-store di Tauri.
+vi.mock('@/lib/storage', () => ({
   storage: {
-    getData: vi.fn<typeof import('@neutralinojs/lib')['storage']['getData']>(),
+    getData: vi.fn<typeof import('@/lib/storage')['storage']['getData']>(),
     // Default: si comporta come la vera API (async, risolve). vi.clearAllMocks()
     // in beforeEach pulisce solo le chiamate registrate (mock.calls/results),
     // NON l'implementazione impostata qui — quindi questo default resta
     // valido per tutti i test, a meno che un singolo test non lo sovrascriva
     // esplicitamente con mockRejectedValue/mockResolvedValueOnce.
-    setData: vi.fn<typeof import('@neutralinojs/lib')['storage']['setData']>().mockResolvedValue(undefined),
+    setData: vi.fn<typeof import('@/lib/storage')['storage']['setData']>().mockResolvedValue(undefined),
   },
 }))
 
-import { storage } from '@neutralinojs/lib'
+import { storage } from '@/lib/storage'
 import { useSettingsStore, applyToDOM } from '../store'
 
 const mockGetData = vi.mocked(storage.getData)
@@ -41,7 +41,7 @@ describe('useSettingsStore', () => {
     expect(settings.state.reducedMotion).toBe(false)
   })
 
-  it('carica lo stato salvato una volta che Neutralino.storage risponde', async () => {
+  it('carica lo stato salvato una volta che lo storage risponde', async () => {
     mockGetData.mockResolvedValue(
       JSON.stringify({ fontSize: 'lg', highContrast: true }),
     )
@@ -65,7 +65,7 @@ describe('useSettingsStore', () => {
   })
 
   it('torna ai default se la chiave non esiste ancora (prima esecuzione)', async () => {
-    // NE_ST_NOSTKEY: Neutralino.storage.getData rigetta se la chiave non c'è
+    // getData rigetta se la chiave non c'è (StorageKeyNotFoundError)
     mockGetData.mockRejectedValue(new Error('NE_ST_NOSTKEY'))
     const settings = useSettingsStore()
     await flushPromises()

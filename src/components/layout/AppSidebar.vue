@@ -20,6 +20,7 @@ import { useAlertsStore } from '@/modules/alerts/store'
 import { useDaemonsStore } from '@/modules/daemons/store'
 import { useDockerStore } from '@/modules/docker/store'
 import { formatUptime, useSystemSummary } from '@/composables/useSystemSummary'
+import { appVersion } from '@/lib/platform'
 
 interface NavItem {
   key: string
@@ -35,7 +36,6 @@ const { stats: daemonStats } = storeToRefs(useDaemonsStore())
 const { containers, runningCount, connected } = storeToRefs(useDockerStore())
 const { summary } = useSystemSummary()
 
-const appVersion = typeof window !== 'undefined' && window.NL_APPVERSION ? window.NL_APPVERSION : '0.0.1'
 
 const groups = computed<{ key: string; items: NavItem[] }[]>(() => [
   {

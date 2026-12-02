@@ -1,41 +1,12 @@
-import * as Neutralino from '@neutralinojs/lib'
+import { isTauri } from '@tauri-apps/api/core'
+import { documentDir, join } from '@tauri-apps/api/path'
+import { mkdir, writeTextFile } from '@tauri-apps/plugin-fs'
 import type { AlertEvent, SourceHealth } from '@/types/alert'
 import { serializeAlertLog } from '@/modules/alerts/utils/serializeAlertLog'
 
-function hasNeutralinoExportRuntime(): boolean {
-  if (typeof window === 'undefined') return false
-  const hasRuntime = typeof (window as Window & { NL_PORT?: number }).NL_PORT !== 'undefined'
-  const hasExportApis = !!(
-    (window as Window & {
-      Neutralino?: {
-        os?: { getPath?: (name: string) => Promise<string> }
-        filesystem?: {
-          createDirectory?: (path: string) => Promise<void>
-          writeFile?: (path: string, data: string) => Promise<void>
-        }
-      }
-    }).Neutralino?.os?.getPath
-    && (window as Window & {
-      Neutralino?: {
-        os?: { getPath?: (name: string) => Promise<string> }
-        filesystem?: {
-          createDirectory?: (path: string) => Promise<void>
-          writeFile?: (path: string, data: string) => Promise<void>
-        }
-      }
-    }).Neutralino?.filesystem?.createDirectory
-    && (window as Window & {
-      Neutralino?: {
-        os?: { getPath?: (name: string) => Promise<string> }
-        filesystem?: {
-          createDirectory?: (path: string) => Promise<void>
-          writeFile?: (path: string, data: string) => Promise<void>
-        }
-      }
-    }).Neutralino?.filesystem?.writeFile
-  )
-  return hasRuntime && hasExportApis
-}
+// Cartella di export: deve restare allineata allo scope fs in
+// src-tauri/capabilities/default.json ($DOCUMENT/nebula-alerts).
+const EXPORT_DIRECTORY_NAME = 'nebula-alerts'
 
 function createExportSessionId(): string {
   if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID()
@@ -43,13 +14,12 @@ function createExportSessionId(): string {
 }
 
 export async function exportAlertLog(events: AlertEvent[], sourceHealth: SourceHealth[]): Promise<void> {
-  if (!hasNeutralinoExportRuntime()) return
+  if (!isTauri()) return
 
-  const basePath = await Neutralino.os.getPath('documents')
-  const exportDirectory = `${basePath}/nebula-alerts`
+  const exportDirectory = await join(await documentDir(), EXPORT_DIRECTORY_NAME)
   const exportFileName = `nebula-alert-log-${Date.now()}.json`
 
-  await Neutralino.filesystem.createDirectory(exportDirectory)
+  await mkdir(exportDirectory, { recursive: true })
   const payload = serializeAlertLog(events, sourceHealth, createExportSessionId(), Date.now())
-  await Neutralino.filesystem.writeFile(`${exportDirectory}/${exportFileName}`, payload)
+  await writeTextFile(await join(exportDirectory, exportFileName), payload)
 }

@@ -1,18 +1,33 @@
-import * as Neutralino from '@neutralinojs/lib'
+import { isTauri } from '@tauri-apps/api/core'
+import {
+  isPermissionGranted,
+  requestPermission,
+  sendNotification,
+} from '@tauri-apps/plugin-notification'
 import type { AlertEvent } from '@/types/alert'
 
-function hasNeutralinoNotificationRuntime(): boolean {
-  if (typeof window === 'undefined') return false
-  const hasRuntime = typeof (window as Window & { NL_PORT?: number }).NL_PORT !== 'undefined'
-  const hasApi = !!(window as Window & { Neutralino?: { os?: { showNotification?: (title: string, content: string) => Promise<void> } } }).Neutralino?.os?.showNotification
-  return hasRuntime && hasApi
+// Il permesso si chiede una sola volta per sessione. Su Linux e' sempre
+// concesso; su macOS/Windows puo' mostrare il prompt del sistema.
+let permission: Promise<boolean> | null = null
+
+function ensurePermission(): Promise<boolean> {
+  permission ??= (async () => {
+    if (await isPermissionGranted()) return true
+    return (await requestPermission()) === 'granted'
+  })().catch((error: unknown) => {
+    // Non memorizzare un errore: il prossimo alert ritenta.
+    permission = null
+    throw error
+  })
+  return permission
 }
 
 export async function notifyTriggeredAlert(event: AlertEvent): Promise<void> {
-  if (!hasNeutralinoNotificationRuntime()) return
+  if (!isTauri()) return
+  if (!(await ensurePermission())) return
 
   const title = `${event.severity.toUpperCase()} alert: ${event.presetKey}`
   const detail = `${event.category} ${event.resourceKey} triggered at ${event.lastUpdatedAt}`
 
-  await Neutralino.os.showNotification(title, detail)
+  sendNotification({ title, body: detail })
 }

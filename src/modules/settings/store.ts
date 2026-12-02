@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
-import { storage } from '@neutralinojs/lib'
+import { storage } from '@/lib/storage'
 
 const STORAGE_KEY = 'nebula_settings'
 
@@ -48,10 +48,10 @@ const lineHeightMap: Record<LineHeight, string> = {
   loose:   '2',
 }
 
-// Persistenza via Neutralino.storage invece di localStorage: stesso
-// motivo e stesso pattern usati in modules/daemons/store.ts e
-// modules/docker/store.ts — dati su disco in .storage/ nella cartella
-// dell'app, non nel profilo del webview.
+// Persistenza via @/lib/storage (plugin-store di Tauri) invece di
+// localStorage: stesso motivo e stesso pattern usati in
+// modules/daemons/store.ts e modules/docker/store.ts — dati su disco
+// nella cartella dati dell'app, non nel profilo del webview.
 async function load(): Promise<SettingsState> {
   try {
     const raw = await storage.getData(STORAGE_KEY)
@@ -61,7 +61,7 @@ async function load(): Promise<SettingsState> {
     if (!(saved.fontFamily in fontFamilyMap)) saved.fontFamily = defaults.fontFamily
     return saved
   } catch {
-    // NE_ST_NOSTKEY: chiave non ancora scritta (prima esecuzione)
+    // StorageKeyNotFoundError: chiave non ancora scritta (prima esecuzione)
     return { ...defaults }
   }
 }

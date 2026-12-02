@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed, watch, onScopeDispose } from 'vue'
 import { refDebounced } from '@vueuse/core'
 import type { Process, ProcessStatus, SortKey, SortDir } from '@/types/process'
-import type { CmdStream } from '@/composables/useNeutralinoCmd'
+import type { CmdStream } from '@/composables/useNativeCmd'
 import { useAsyncState } from '@/composables/useAsyncState'
 import { usePendingSet } from '@/composables/usePendingSet'
 import {

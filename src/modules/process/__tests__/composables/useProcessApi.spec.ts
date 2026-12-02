@@ -6,15 +6,18 @@ import {
   killProcess,
   terminateProcess,
   reniceProcess,
+  InvalidProcessArgumentError,
 } from '../../composables/useProcessApi'
 
-vi.mock('@/composables/useNeutralinoCmd', () => ({
-  runCmd: vi.fn<typeof import('@/composables/useNeutralinoCmd')['runCmd']>(),
-  spawnStream: vi.fn<typeof import('@/composables/useNeutralinoCmd')['spawnStream']>(),
+vi.mock('@/composables/useNativeCmd', () => ({
+  runCmd: vi.fn<typeof import('@/composables/useNativeCmd')['runCmd']>(),
+  runProgram: vi.fn<typeof import('@/composables/useNativeCmd')['runProgram']>(),
+  spawnStream: vi.fn<typeof import('@/composables/useNativeCmd')['spawnStream']>(),
 }))
 
-import { runCmd, spawnStream } from '../../../../composables/useNeutralinoCmd'
+import { runCmd, runProgram, spawnStream } from '../../../../composables/useNativeCmd'
 const mockRunCmd = vi.mocked(runCmd)
+const mockRunProgram = vi.mocked(runProgram)
 const mockSpawnStream = vi.mocked(spawnStream)
 
 const STREAM_MARKER = '__PS_SNAPSHOT_END__'
@@ -34,6 +37,9 @@ function psLine(opts: {
 describe('listProcesses', () => {
   beforeEach(() => {
     mockRunCmd.mockReset()
+    mockRunProgram.mockReset()
+    // readShrMap (awk su /proc/<pid>/statm) passa da runProgram
+    mockRunProgram.mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 })
   })
 
   it('ritorna [] se il comando ps fallisce', async () => {
@@ -51,11 +57,8 @@ describe('listProcesses', () => {
       pid: 1234, ppid: 1, user: 'user', vszKb: 102400, rssKb: 20480,
       stat: 'S', cpu: 1.5, mem: 2.0, name: 'bash', args: '/bin/bash',
     })
-    mockRunCmd.mockImplementation(async (cmd: string) => {
-      if (cmd.startsWith('ps -eo')) return { stdout: line, stderr: '', exitCode: 0 }
-      // comando readShrMap (awk su /proc/$p/statm)
-      return { stdout: '1234 500', stderr: '', exitCode: 0 }
-    })
+    mockRunCmd.mockResolvedValue({ stdout: line, stderr: '', exitCode: 0 })
+    mockRunProgram.mockResolvedValue({ stdout: '1234 500', stderr: '', exitCode: 0 })
 
     const result = await listProcesses()
 
@@ -69,10 +72,8 @@ describe('listProcesses', () => {
 
   it('unisce SHR (pagine × 4KB) dalla mappa letta da /proc/<pid>/statm', async () => {
     const line = psLine({ pid: 1234, name: 'x' })
-    mockRunCmd.mockImplementation(async (cmd: string) => {
-      if (cmd.startsWith('ps -eo')) return { stdout: line, stderr: '', exitCode: 0 }
-      return { stdout: '1234 500', stderr: '', exitCode: 0 } // 500 pagine
-    })
+    mockRunCmd.mockResolvedValue({ stdout: line, stderr: '', exitCode: 0 })
+    mockRunProgram.mockResolvedValue({ stdout: '1234 500', stderr: '', exitCode: 0 }) // 500 pagine
 
     const [proc] = await listProcesses()
     expect(proc!.shrBytes).toBe(500 * 4 * 1024)
@@ -104,11 +105,31 @@ describe('listProcesses', () => {
     const result = await listProcesses()
     expect(result.map((p) => p.pid)).toEqual([1, 2, 3])
   })
+
+  it('legge SHR con uno script costante e i pid come argomenti posizionali', async () => {
+    const lines = [psLine({ pid: 1 }), psLine({ pid: 42 })].join('\n')
+    mockRunCmd.mockResolvedValue({ stdout: lines, stderr: '', exitCode: 0 })
+
+    await listProcesses()
+
+    expect(mockRunProgram).toHaveBeenCalledTimes(1)
+    const [program, args] = mockRunProgram.mock.calls[0]!
+    expect(program).toBe('sh')
+    expect(args[0]).toBe('-c')
+    expect(args[1]).not.toContain('42') // nessun pid nello script
+    expect(args[1]).toContain('"$@"')
+    expect(args.slice(2)).toEqual(['sh', '1', '42'])
+  })
 })
 
 describe('startProcessStream', () => {
   beforeEach(() => {
     mockSpawnStream.mockReset()
+  })
+
+  it.each([0, -1, NaN, Infinity])('rifiuta un intervallo %s senza avviare lo stream', async (interval) => {
+    await expect(startProcessStream(() => {}, undefined, interval)).rejects.toBeInstanceOf(InvalidProcessArgumentError)
+    expect(mockSpawnStream).not.toHaveBeenCalled()
   })
 
   function captureHandlers() {
@@ -200,37 +221,54 @@ describe('startProcessStream', () => {
 describe('kill / terminate / renice', () => {
   beforeEach(() => {
     mockRunCmd.mockReset()
-    mockRunCmd.mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 })
+    mockRunProgram.mockReset()
+    mockRunProgram.mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 })
   })
 
   it('killProcess usa SIGKILL (-9) via pkexec', async () => {
     await killProcess(1234)
-    expect(mockRunCmd).toHaveBeenCalledWith('pkexec kill -9 1234')
+    expect(mockRunProgram).toHaveBeenCalledWith('pkexec', ['kill', '-9', '1234'])
   })
 
   it('terminateProcess usa SIGTERM (-15) via pkexec', async () => {
     await terminateProcess(1234)
-    expect(mockRunCmd).toHaveBeenCalledWith('pkexec kill -15 1234')
+    expect(mockRunProgram).toHaveBeenCalledWith('pkexec', ['kill', '-15', '1234'])
   })
 
   it('reniceProcess passa il valore invariato se dentro il range -20..19', async () => {
     await reniceProcess(1234, 5)
-    expect(mockRunCmd).toHaveBeenCalledWith('pkexec renice 5 -p 1234')
+    expect(mockRunProgram).toHaveBeenCalledWith('pkexec', ['renice', '--priority', '5', '-p', '1234'])
   })
 
   it('reniceProcess clampa i valori sopra 19', async () => {
     await reniceProcess(1234, 100)
-    expect(mockRunCmd).toHaveBeenCalledWith('pkexec renice 19 -p 1234')
+    expect(mockRunProgram).toHaveBeenCalledWith('pkexec', ['renice', '--priority', '19', '-p', '1234'])
   })
 
   it('reniceProcess clampa i valori sotto -20', async () => {
     await reniceProcess(1234, -100)
-    expect(mockRunCmd).toHaveBeenCalledWith('pkexec renice -20 -p 1234')
+    expect(mockRunProgram).toHaveBeenCalledWith('pkexec', ['renice', '--priority', '-20', '-p', '1234'])
   })
 
   it('propaga stderr quando un comando privilegiato fallisce', async () => {
-    mockRunCmd.mockResolvedValue({ stdout: '', stderr: 'permission denied', exitCode: 1 })
+    mockRunProgram.mockResolvedValue({ stdout: '', stderr: 'permission denied', exitCode: 1 })
 
     await expect(killProcess(1234)).rejects.toThrow('permission denied')
+  })
+
+  it.each([0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])(
+    'kill/terminate/renice rifiutano il pid %s senza eseguire nulla',
+    async (pid) => {
+      await expect(killProcess(pid)).rejects.toBeInstanceOf(InvalidProcessArgumentError)
+      await expect(terminateProcess(pid)).rejects.toBeInstanceOf(InvalidProcessArgumentError)
+      await expect(reniceProcess(pid, 0)).rejects.toBeInstanceOf(InvalidProcessArgumentError)
+      expect(mockRunProgram).not.toHaveBeenCalled()
+      expect(mockRunCmd).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([NaN, 1.5, Infinity])('reniceProcess rifiuta il nice %s', async (nice) => {
+    await expect(reniceProcess(1234, nice)).rejects.toBeInstanceOf(InvalidProcessArgumentError)
+    expect(mockRunProgram).not.toHaveBeenCalled()
   })
 })

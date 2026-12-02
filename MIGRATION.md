@@ -40,9 +40,7 @@ Modifiche fatte alla shell:
 - `eslint.config.ts`: ignora `nebula_old/**` e `src-tauri/**`.
 
 Verificato: `bun run type-check`, `bun run build`, `bunx vitest run`
-(41 file, 281 test) passano. `@neutralinojs/lib` e' ancora una dipendenza:
-dentro Tauri l'app gira in "modalita' mock" (le guardie `NL_PORT` restituiscono
-dati vuoti) finche' la Fase 2 non e' completata.
+(41 file, 281 test) passano.
 
 ---
 
@@ -124,15 +122,77 @@ contratto di `useNeutralinoCmd`:
 
 Nota sicurezza: `run_cmd` esegue qualsiasi stringa, come faceva
 `os.execCommand` nella `nativeAllowList` Neutralino. L'esposizione non
-peggiora, ma resta ampia. In particolare `useDockerApi.ts` interpola
-`id`/`name` direttamente nel comando (`docker pull ${name}`, `docker rm ${id}`):
-validare questi valori lato frontend gia' in questa migrazione. Passo
+peggiora, ma resta ampia.
+
+- Docker (RISOLTO): `useDockerApi.ts` non interpola piu' id/nomi in una
+  stringa shell. Usa il comando Rust `run_program(program, args)` (nessuna
+  shell, argomenti passati come argv) e valida id/nomi/riferimenti immagine
+  (`InvalidDockerArgumentError`: niente `-` iniziale, solo caratteri ammessi
+  da Docker). Coperto da test in `useDockerApi.spec.ts`.
+- Servizi (RISOLTO): `useDaemonAction.ts` usa
+  `runProgram('pkexec', ['systemctl', azione, '--', '<nome>.service'])` e su
+  Windows `runProgram('powershell', ['-NoProfile', '-NonInteractive',
+  '-Command', "Start-Service -Name '<nome>'"])`. Nomi validati
+  (`InvalidServiceNameError`): Linux `[A-Za-z0-9][A-Za-z0-9:_.@\-]*`, Windows
+  senza apici (nemmeno quelli tipografici) ne' `/` `\`, massimo 256 caratteri.
+  Anche `systemctl show` passa le unit come argomenti separati e salta i nomi
+  non validi.
+- Processi (RISOLTO): `kill`/`renice` via
+  `runProgram('pkexec', ['kill', '-9', pid])` e
+  `['renice', '--priority', n, '-p', pid]` (`--priority` e' sempre assoluto,
+  `-n` diventa relativo con `POSIXLY_CORRECT`). `pid` intero positivo, `nice`
+  intero (`InvalidProcessArgumentError`). La lettura di SHR usa uno script
+  costante con i pid come parametri posizionali (`sh -c '...' sh <pid>...`);
+  l'intervallo dello stream deve essere un numero positivo.
+- Le stringhe rimaste su `runCmd`/`spawnStream` interpolano solo costanti
+  (delimitatori, `PS_CMD`, `POLL_MS`). Passo
 successivo consigliato (fuori da questo piano): sostituire i comandi generici
 con comandi Rust tipizzati (`sysinfo` per risorse/processi, `bollard` per Docker).
 
 ---
 
-## Fase 2 - Adapter frontend
+## Fase 2 - Adapter frontend (FATTA)
+
+Il frontend non dipende piu' da `@neutralinojs/lib` (rimossa da
+`package.json`). Verificato: `bun run type-check`, `bun run lint`,
+`bunx oxlint .`, `bun run build-only`, `bunx vitest run` (43 file, 293 test),
+`cargo clippy --all-targets`, `cargo test`. Smoke test con `bun tauri dev`:
+l'app si avvia, i due stream (`ps` dei processi e summary della sidebar)
+girano come processi `sh`/`bash`, `nebula.json` viene creato in
+`~/.local/share/com.nebula.dock/` con `nebula_settings`. Uccidendo l'app
+con SIGTERM (nessun `RunEvent::Exit`) i cicli muoiono comunque per
+SIGPIPE entro un intervallo di polling (al massimo 30s).
+
+Differenze rispetto al piano sotto:
+
+- Plugin `store`, `fs`, `notification` aggiunti gia' qui (erano in Fase 3):
+  senza di loro l'adapter non funziona. `fs:default` sostituito da
+  `fs:allow-mkdir` su `$DOCUMENT/nebula-alerts` e
+  `fs:allow-write-text-file` su `$DOCUMENT/nebula-alerts/*`.
+- `lib/storage.ts` esporta `storage = { getData, setData }` con la stessa forma
+  di `Neutralino.storage`: negli store cambia solo la riga di import.
+  Chiave mancante -> `StorageKeyNotFoundError`. Store: `LazyStore('nebula.json',
+  { autoSave: 100 })`.
+- `isWindows()` usa `import.meta.env.TAURI_ENV_PLATFORM` (niente `plugin-os`).
+  Nei test: `vi.stubEnv('TAURI_ENV_PLATFORM', 'windows')`.
+- `main.ts`: nessun `onCloseRequested`. In Tauri 2 l'handler chiude la
+  finestra con `destroy()`, che richiede il permesso extra
+  `core:window:allow-destroy`; inoltre il backend termina gia' tutti gli stream
+  su `RunEvent::Exit`. Il listener JS sarebbe stato ridondante.
+- Nuovi test: `src/composables/__tests__/useNativeCmd.spec.ts`,
+  `src/lib/__tests__/storage.spec.ts`; `useAlertNotifications.spec.ts`
+  riscritto sui mock dei moduli Tauri.
+
+Da verificare a mano (non coperto dai test):
+
+- Link esterni in Impostazioni (`<a target="_blank">`): dovrebbero aprirsi nel
+  browser tramite `tauri-plugin-opener` (`opener:default`).
+- "Scarica log" in `docker/components/LogsViewer.vue` usa un `<a download>`
+  con URL blob: in WebKitGTK il comportamento dei download va controllato;
+  se non funziona, passare a `plugin-dialog` `save()` + `writeTextFile()`.
+- Notifiche ed export alert in un'app reale.
+
+Piano originale:
 
 Obiettivo: nessun file fuori da `src/composables/` e dai due composable alerts
 cambia firma. Le viste e gli store restano identici.
@@ -171,7 +231,10 @@ cambia firma. Le viste e gli store restano identici.
 
 ---
 
-## Fase 3 - Plugin e permessi Tauri
+## Fase 3 - Plugin e permessi Tauri (PARZIALE)
+
+Plugin e capability fatti in Fase 2. Restano: CSP e, se serve, permessi
+dedicati per i comandi custom.
 
 ```bash
 bun tauri add store

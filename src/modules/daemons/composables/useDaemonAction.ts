@@ -1,10 +1,37 @@
-import { runCmd } from '@/composables/useNeutralinoCmd'
+import { runCmd, runProgram } from '@/composables/useNativeCmd'
+import { isWindows } from '@/lib/platform'
 import type { Daemon, DaemonStatus, DaemonEnabled } from '@/types/daemon'
 
-// ─── Platform detection ───────────────────────────────────────────────────────
+// ─── Validazione nomi servizio ────────────────────────────────────────────────
+// Le azioni girano con privilegi (pkexec / servizi Windows): il nome passa
+// sempre come argomento separato tramite runProgram, mai dentro una stringa
+// shell. In piu' viene validato, cosi' un nome non puo' essere letto come
+// opzione (`--help`) ne' chiudere la stringa PowerShell (`'`).
 
-function isWindows(): boolean {
-  return window.NL_OS === 'Windows'
+export class InvalidServiceNameError extends Error {
+  constructor(name: string) {
+    super(`Invalid service name: ${JSON.stringify(name)}`)
+    this.name = 'InvalidServiceNameError'
+  }
+}
+
+// Nomi unit systemd (senza `.service`): caratteri ammessi da systemd
+// (unit_name_is_valid), incluse le sequenze `\x2d` dei nomi escapati.
+const LINUX_SERVICE_RE = /^[A-Za-z0-9][A-Za-z0-9:_.@\\-]*$/
+// Nomi servizio Windows: niente virgolette (ne' ' ne' le varianti tipografiche
+// che PowerShell tratta come apici), niente / e \.
+const WINDOWS_SERVICE_RE = /^[A-Za-z0-9][A-Za-z0-9 _.$#@{}~+-]*$/
+// UNIT_NAME_MAX di systemd e lunghezza massima di un nome servizio Windows.
+const MAX_SERVICE_NAME_LENGTH = 256
+
+function isValidServiceName(name: string): boolean {
+  if (name.length > MAX_SERVICE_NAME_LENGTH) return false
+  return (isWindows() ? WINDOWS_SERVICE_RE : LINUX_SERVICE_RE).test(name)
+}
+
+function assertServiceName(name: string): string {
+  if (!isValidServiceName(name)) throw new InvalidServiceNameError(name)
+  return name
 }
 
 // ─── Linux parsers ────────────────────────────────────────────────────────────
@@ -115,12 +142,16 @@ export async function listDaemons(): Promise<Daemon[]> {
 
   // Arricchisci con le description tramite systemctl show (batch)
   // Limitato a 100 per non appesantire troppo
-  const names = daemons.slice(0, 100).map((d) => `${d.name}.service`).join(' ')
-  if (names) {
+  // Nomi non validi esclusi: restano in lista, solo senza descrizione.
+  const units = daemons
+    .slice(0, 100)
+    .filter((d) => isValidServiceName(d.name))
+    .map((d) => `${d.name}.service`)
+  if (units.length > 0) {
     try {
-      const { stdout: showOut } = await runCmd(
-        `systemctl show ${names} --property=Id,Description --no-pager`,
-      )
+      const { stdout: showOut } = await runProgram('systemctl', [
+        'show', '--property=Id,Description', '--no-pager', '--', ...units,
+      ])
       const blocks = showOut.trim().split(/\n\n+/)
       const descMap = new Map<string, string>()
       for (const block of blocks) {
@@ -143,58 +174,52 @@ export async function listDaemons(): Promise<Daemon[]> {
 // controllato: runCmd tornava comunque una Promise risolta e lo store
 // segnava l'azione come riuscita anche a comando fallito. Risultato: "stop"
 // che in UI sembra funzionare ma il demone resta attivo.
-async function runPrivileged(cmd: string): Promise<void> {
-  const { exitCode, stderr } = await runCmd(cmd)
+async function runPrivileged(program: string, args: string[]): Promise<void> {
+  const { exitCode, stderr } = await runProgram(program, args)
   if (exitCode !== 0) {
     throw new Error(stderr.trim() || `Comando fallito (exit code ${exitCode})`)
   }
 }
 
+type SystemctlAction = 'start' | 'stop' | 'restart' | 'enable' | 'disable'
+
+function systemctl(action: SystemctlAction, name: string): Promise<void> {
+  // `--` chiude le opzioni di systemctl: il nome e' sempre un argomento.
+  return runPrivileged('pkexec', ['systemctl', action, '--', `${assertServiceName(name)}.service`])
+}
+
+// Il nome e' gia' validato (niente apici): dentro '...' PowerShell lo
+// tratta come testo letterale, `$` compreso.
+function powershell(script: (quotedName: string) => string, name: string): Promise<void> {
+  const quoted = `'${assertServiceName(name)}'`
+  return runPrivileged('powershell', ['-NoProfile', '-NonInteractive', '-Command', script(quoted)])
+}
+
 // ─── Start / Stop ─────────────────────────────────────────────────────────────
 
 export async function startDaemon(name: string): Promise<void> {
-  if (isWindows()) {
-    return runPrivileged(
-      `powershell -NoProfile -Command "Start-Service -Name '${name}'"`,
-    )
-  }
-  return runPrivileged(`pkexec systemctl start ${name}.service`)
+  if (isWindows()) return powershell((n) => `Start-Service -Name ${n}`, name)
+  return systemctl('start', name)
 }
 
 export async function stopDaemon(name: string): Promise<void> {
-  if (isWindows()) {
-    return runPrivileged(
-      `powershell -NoProfile -Command "Stop-Service -Name '${name}' -Force"`,
-    )
-  }
-  return runPrivileged(`pkexec systemctl stop ${name}.service`)
+  if (isWindows()) return powershell((n) => `Stop-Service -Name ${n} -Force`, name)
+  return systemctl('stop', name)
 }
 
 export async function restartDaemon(name: string): Promise<void> {
-  if (isWindows()) {
-    return runPrivileged(
-      `powershell -NoProfile -Command "Restart-Service -Name '${name}' -Force"`,
-    )
-  }
-  return runPrivileged(`pkexec systemctl restart ${name}.service`)
+  if (isWindows()) return powershell((n) => `Restart-Service -Name ${n} -Force`, name)
+  return systemctl('restart', name)
 }
 
 // ─── Enable / Disable (boot autostart) ───────────────────────────────────────
 
 export async function enableDaemon(name: string): Promise<void> {
-  if (isWindows()) {
-    return runPrivileged(
-      `powershell -NoProfile -Command "Set-Service -Name '${name}' -StartupType Automatic"`,
-    )
-  }
-  return runPrivileged(`pkexec systemctl enable ${name}.service`)
+  if (isWindows()) return powershell((n) => `Set-Service -Name ${n} -StartupType Automatic`, name)
+  return systemctl('enable', name)
 }
 
 export async function disableDaemon(name: string): Promise<void> {
-  if (isWindows()) {
-    return runPrivileged(
-      `powershell -NoProfile -Command "Set-Service -Name '${name}' -StartupType Disabled"`,
-    )
-  }
-  return runPrivileged(`pkexec systemctl disable ${name}.service`)
+  if (isWindows()) return powershell((n) => `Set-Service -Name ${n} -StartupType Disabled`, name)
+  return systemctl('disable', name)
 }

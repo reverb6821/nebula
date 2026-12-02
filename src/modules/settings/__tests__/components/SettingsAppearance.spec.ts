@@ -5,11 +5,11 @@ import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import SettingsAppearance from '../../components/SettingsAppearance.vue'
 
-// Stesso motivo del mock in store.spec.ts: niente window.NL_PORT in jsdom.
-vi.mock('@neutralinojs/lib', () => ({
+// Stesso mock di store.spec.ts: storage isolato dal test.
+vi.mock('@/lib/storage', () => ({
   storage: {
-    getData: vi.fn<typeof import('@neutralinojs/lib')['storage']['getData']>().mockRejectedValue(new Error('NE_ST_NOSTKEY')),
-    setData: vi.fn<typeof import('@neutralinojs/lib')['storage']['setData']>().mockResolvedValue(undefined),
+    getData: vi.fn<typeof import('@/lib/storage')['storage']['getData']>().mockRejectedValue(new Error('NE_ST_NOSTKEY')),
+    setData: vi.fn<typeof import('@/lib/storage')['storage']['setData']>().mockResolvedValue(undefined),
   },
 }))
 

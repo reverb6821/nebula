@@ -4,10 +4,10 @@ import { useDaemonsStore } from '../store'
 import type { Daemon } from '@/types/daemon'
 import { listDaemons, startDaemon, stopDaemon } from '../composables/useDaemonAction'
 
-vi.mock('@neutralinojs/lib', () => ({
+vi.mock('@/lib/storage', () => ({
   storage: {
-    getData: vi.fn<typeof import('@neutralinojs/lib')['storage']['getData']>().mockRejectedValue(new Error('storage unavailable')),
-    setData: vi.fn<typeof import('@neutralinojs/lib')['storage']['setData']>().mockResolvedValue(undefined),
+    getData: vi.fn<typeof import('@/lib/storage')['storage']['getData']>().mockRejectedValue(new Error('storage unavailable')),
+    setData: vi.fn<typeof import('@/lib/storage')['storage']['setData']>().mockResolvedValue(undefined),
   },
 }))
 

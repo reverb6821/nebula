@@ -1,4 +1,5 @@
-import { runCmd } from '@/composables/useNeutralinoCmd'
+import { runCmd, runProgram } from '@/composables/useNativeCmd'
+import { isWindows } from '@/lib/platform'
 import type {
   DockerImage,
   DockerContainer,
@@ -35,11 +36,48 @@ function parseDockerDate(s: string): number {
   return isNaN(ms) ? 0 : Math.floor(ms / 1000)
 }
 
-// ─── Health ───────────────────────────────────────────────────────────────────
+// ─── Validazione argomenti ────────────────────────────────────────────────────
+// I comandi con dati variabili passano da runProgram (niente shell), quindi
+// `;`, `|`, `$(...)` non possono eseguire altro. La validazione impedisce in
+// piu' che un valore che inizia con `-` venga letto da docker come opzione
+// (es. `--help`, `-f`) e rifiuta caratteri che docker non accetterebbe.
 
-function isWindows(): boolean {
-  return window.NL_OS === 'Windows'
+export class InvalidDockerArgumentError extends Error {
+  constructor(kind: string, value: string) {
+    super(`Invalid ${kind}: ${JSON.stringify(value)}`)
+    this.name = 'InvalidDockerArgumentError'
+  }
 }
+
+// ID (hex o `sha256:<hex>`) o riferimento immagine:
+// [registry[:porta]/]repo[:tag][@sha256:digest]
+const IMAGE_REF_RE = /^[A-Za-z0-9][A-Za-z0-9._\-/:@]*$/
+// ID o nome container (regola dei nomi Docker: [a-zA-Z0-9][a-zA-Z0-9_.-]*)
+const CONTAINER_REF_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
+const MAX_REF_LENGTH = 512
+
+function assertImageRef(value: string): string {
+  if (value.length > MAX_REF_LENGTH || !IMAGE_REF_RE.test(value)) {
+    throw new InvalidDockerArgumentError('image reference', value)
+  }
+  return value
+}
+
+function assertContainerRef(value: string): string {
+  if (value.length > MAX_REF_LENGTH || !CONTAINER_REF_RE.test(value)) {
+    throw new InvalidDockerArgumentError('container id', value)
+  }
+  return value
+}
+
+function assertTail(value: number): string {
+  if (!Number.isInteger(value) || value < 1) {
+    throw new InvalidDockerArgumentError('tail', String(value))
+  }
+  return String(value)
+}
+
+// ─── Health ───────────────────────────────────────────────────────────────────
 
 export async function pingDocker(): Promise<boolean> {
   try {
@@ -105,7 +143,8 @@ export async function fetchImages(): Promise<DockerImage[]> {
 }
 
 export async function removeImage(id: string, force = true): Promise<void> {
-  await runCmd(`docker rmi ${force ? '-f' : ''} ${id}`)
+  const args = force ? ['rmi', '-f', assertImageRef(id)] : ['rmi', assertImageRef(id)]
+  await runProgram('docker', args)
 }
 
 // ─── Pull ─────────────────────────────────────────────────────────────────────
@@ -114,9 +153,17 @@ export async function pullImage(
   name: string,
   onProgress: (p: PullProgress) => void,
 ): Promise<void> {
+  try {
+    assertImageRef(name)
+  } catch (error) {
+    const msg = (error as Error).message
+    onProgress({ status: msg, done: true, error: msg })
+    throw error
+  }
+
   onProgress({ status: `Pulling ${name}…`, done: false })
 
-  const { stdout, stderr, exitCode } = await runCmd(`docker pull ${name}`)
+  const { stdout, stderr, exitCode } = await runProgram('docker', ['pull', name])
 
   if (exitCode !== 0) {
     const msg = stderr || stdout || 'Pull failed'
@@ -179,22 +226,23 @@ export async function fetchContainers(): Promise<DockerContainer[]> {
 }
 
 export async function startContainer(id: string): Promise<void> {
-  const { exitCode, stderr } = await runCmd(`docker start ${id}`)
+  const { exitCode, stderr } = await runProgram('docker', ['start', assertContainerRef(id)])
   if (exitCode !== 0) throw new Error(stderr || `Failed to start ${id}`)
 }
 
 export async function stopContainer(id: string): Promise<void> {
-  const { exitCode, stderr } = await runCmd(`docker stop ${id}`)
+  const { exitCode, stderr } = await runProgram('docker', ['stop', assertContainerRef(id)])
   if (exitCode !== 0) throw new Error(stderr || `Failed to stop ${id}`)
 }
 
 export async function restartContainer(id: string): Promise<void> {
-  const { exitCode, stderr } = await runCmd(`docker restart ${id}`)
+  const { exitCode, stderr } = await runProgram('docker', ['restart', assertContainerRef(id)])
   if (exitCode !== 0) throw new Error(stderr || `Failed to restart ${id}`)
 }
 
 export async function removeContainer(id: string, force = true): Promise<void> {
-  const { exitCode, stderr } = await runCmd(`docker rm ${force ? '-f' : ''} ${id}`)
+  const args = force ? ['rm', '-f', assertContainerRef(id)] : ['rm', assertContainerRef(id)]
+  const { exitCode, stderr } = await runProgram('docker', args)
   if (exitCode !== 0) throw new Error(stderr || `Failed to remove ${id}`)
 }
 
@@ -204,9 +252,9 @@ export async function removeContainer(id: string, force = true): Promise<void> {
 
 export async function fetchLogs(id: string, tail = 200): Promise<string[]> {
   // stderr separato: docker logs scrive su stderr per default
-  const { stdout, stderr } = await runCmd(
-    `docker logs --tail ${tail} --timestamps ${id}`,
-  )
+  const { stdout, stderr } = await runProgram('docker', [
+    'logs', '--tail', assertTail(tail), '--timestamps', assertContainerRef(id),
+  ])
 
   // Unisci stdout + stderr e riordina per timestamp (format: 2024-01-01T...)
   const lines = [...stdout.split('\n'), ...stderr.split('\n')]
@@ -252,9 +300,9 @@ function parseNet(s: string): { rx: number; tx: number } {
 }
 
 export async function fetchStats(id: string): Promise<ContainerStats> {
-  const { stdout, exitCode } = await runCmd(
-    `docker stats ${id} --no-stream --format "{{json .}}"`,
-  )
+  const { stdout, exitCode } = await runProgram('docker', [
+    'stats', '--no-stream', '--format', '{{json .}}', assertContainerRef(id),
+  ])
 
   if (exitCode !== 0 || !stdout.trim()) {
     // Container non in running — restituisce stats vuote

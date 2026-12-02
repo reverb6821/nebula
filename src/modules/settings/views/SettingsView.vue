@@ -11,12 +11,12 @@ import SettingsAppearance from '../components/SettingsAppearance.vue'
 import SettingsFont from '../components/SettingsFont.vue'
 import SettingsAccessibility from '../components/SettingsAccessibility.vue'
 import SettingsSection from '../components/SettingsSection.vue'
+import { appVersion } from '@/lib/platform'
 
 const { t } = useI18n()
 const settings = useSettingsStore()
 const { setHeader, clearHeader } = usePageHeader()
 
-const appVersion = typeof window !== 'undefined' && window.NL_APPVERSION ? window.NL_APPVERSION : '0.0.1'
 const resetOpen = ref(false)
 
 // Link spostati qui dal vecchio footer dell'app.

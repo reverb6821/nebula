@@ -1,4 +1,4 @@
-import { runCmd } from '@/composables/useNeutralinoCmd'
+import { runCmd } from '@/composables/useNativeCmd'
 
 export interface CpuCoreLoad { id: number; percent: number }
 

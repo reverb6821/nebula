@@ -1,4 +1,4 @@
-import { runCmd } from '@/composables/useNeutralinoCmd'
+import { runCmd } from '@/composables/useNativeCmd'
 import type { FsEntry } from '@/types/resources'
 
 // Filesystem "non reali" da escludere dalla tabella (tmpfs, mount di

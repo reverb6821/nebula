@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import { useIntervalFn } from '@vueuse/core'
-import { storage } from '@neutralinojs/lib'
+import { storage } from '@/lib/storage'
 import type { DockerImage, DockerContainer, ContainerStats, PullProgress } from '@/types/docker'
 import { useAsyncState } from '@/composables/useAsyncState'
 import { usePendingSet } from '@/composables/usePendingSet'
@@ -22,9 +22,10 @@ import {
 const STORAGE_KEY_VIEW = 'docker_view_mode'
 const STORAGE_KEY_FAVS = 'docker_favorites'
 
-// Persistenza via Neutralino.storage invece di localStorage: stessa
-// motivazione e stesso pattern usati in modules/daemons/store.ts —
-// dati su disco in .storage/, non nel profilo del webview.
+// Persistenza via @/lib/storage (plugin-store di Tauri) invece di
+// localStorage: stessa motivazione e stesso pattern usati in
+// modules/daemons/store.ts — dati su disco nella cartella dati dell'app,
+// non nel profilo del webview.
 async function loadFavorites(): Promise<Set<string>> {
   try {
     const raw = await storage.getData(STORAGE_KEY_FAVS)

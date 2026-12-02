@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { runCmd } from '@/composables/useNeutralinoCmd'
+import { runCmd } from '@/composables/useNativeCmd'
 import { listFilesystems } from '../../composables/useFileSystemApi'
 
-vi.mock('@/composables/useNeutralinoCmd', () => ({
-  runCmd: vi.fn<typeof import('@/composables/useNeutralinoCmd')['runCmd']>(),
+vi.mock('@/composables/useNativeCmd', () => ({
+  runCmd: vi.fn<typeof import('@/composables/useNativeCmd')['runCmd']>(),
 }))
 
 const mockedRunCmd = vi.mocked(runCmd)

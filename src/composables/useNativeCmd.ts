@@ -1,0 +1,93 @@
+import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
+
+// Esecuzione di comandi di sistema tramite il backend Rust
+// (src-tauri/src/cmd.rs). Fuori da Tauri (dev in browser, E2E) i comandi
+// non vengono eseguiti e restituiscono un risultato vuoto.
+
+export interface CmdResult {
+  stdout: string
+  stderr: string
+  exitCode: number
+}
+
+export async function runCmd(cmd: string): Promise<CmdResult> {
+  if (!isTauri()) {
+    console.debug('[native mock] runCmd:', cmd)
+    return { stdout: '', stderr: '', exitCode: 0 }
+  }
+  return invoke<CmdResult>('run_cmd', { cmd })
+}
+
+// Esegue `program` con argomenti separati, senza shell: `;`, `|`, `$(...)`
+// e simili negli argomenti restano testo. Usarla ogni volta che un
+// argomento viene da dati esterni (nomi, id, input utente) invece di
+// interpolarlo nella stringa di runCmd.
+export async function runProgram(program: string, args: string[]): Promise<CmdResult> {
+  if (!isTauri()) {
+    console.debug('[native mock] runProgram:', program, args)
+    return { stdout: '', stderr: '', exitCode: 0 }
+  }
+  return invoke<CmdResult>('run_program', { program, args })
+}
+
+// ─── Streaming (processo long-running) ─────────────────────────────────────
+// Il processo resta vivo e il backend inoltra l'output su un Channel,
+// invece di rilanciare un comando da un setInterval lato JS. Utile per
+// sostituire un polling con un unico processo nativo persistente.
+
+export interface CmdStream {
+  id: number
+  stop: () => Promise<void>
+}
+
+export interface StreamHandlers {
+  onStdout?: (data: string) => void
+  onStderr?: (data: string) => void
+  onExit?: (code: number) => void
+}
+
+type StreamEvent =
+  | { event: 'stdout'; data: string }
+  | { event: 'stderr'; data: string }
+  | { event: 'exit'; data: number }
+
+export async function spawnStream(cmd: string, handlers: StreamHandlers): Promise<CmdStream> {
+  if (!isTauri()) {
+    console.debug('[native mock] spawnStream:', cmd)
+    return { id: -1, stop: async () => {} }
+  }
+
+  // Dopo stop() eventuali messaggi gia' in coda vanno ignorati.
+  let stopped = false
+  const onEvent = new Channel<StreamEvent>()
+  onEvent.onmessage = (msg) => {
+    if (stopped) return
+    switch (msg.event) {
+      case 'stdout':
+        handlers.onStdout?.(msg.data)
+        break
+      case 'stderr':
+        handlers.onStderr?.(msg.data)
+        break
+      case 'exit':
+        stopped = true
+        handlers.onExit?.(msg.data)
+        break
+    }
+  }
+
+  const id = await invoke<number>('spawn_stream', { cmd, onEvent })
+
+  return {
+    id,
+    stop: async () => {
+      if (stopped) return
+      stopped = true
+      try {
+        await invoke('stop_stream', { id })
+      } catch {
+        // già terminato: va bene così
+      }
+    },
+  }
+}

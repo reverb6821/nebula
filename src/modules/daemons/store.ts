@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import { refDebounced } from '@vueuse/core'
-import { storage } from '@neutralinojs/lib'
+import { storage } from '@/lib/storage'
 import type { Daemon, DaemonStatus, DaemonEnabled } from '@/types/daemon'
 import { useAsyncState } from '@/composables/useAsyncState'
 import { usePendingSet } from '@/composables/usePendingSet'
@@ -24,19 +24,16 @@ export interface DaemonFilters {
   enabled: DaemonEnabled[]
 }
 
-// Persistenza via Neutralino.storage invece di localStorage: i dati
-// finiscono su disco in .storage/ nella cartella dell'app, non nel
-// profilo del webview. Sopravvivono a pulizie cache/dati del sistema
-// operativo che invece possono svuotare il localStorage, e funzionano
-// identicamente sia in modalità finestra singola sia con più istanze.
-// Richiede Neutralino.init() già chiamato all'avvio dell'app (fatto in
-// main.ts).
+// Persistenza via @/lib/storage (plugin-store di Tauri) invece di
+// localStorage: i dati finiscono su disco nella cartella dati dell'app
+// (nebula.json), non nel profilo del webview. Sopravvivono a pulizie
+// cache/dati del webview che invece possono svuotare il localStorage.
 async function loadFavorites(): Promise<Set<string>> {
   try {
     const raw = await storage.getData(STORAGE_KEY_FAVS)
     return new Set(raw ? (JSON.parse(raw) as string[]) : [])
   } catch {
-    // NE_ST_NOSTKEY: chiave non ancora scritta (prima esecuzione) — set vuoto
+    // StorageKeyNotFoundError: chiave non ancora scritta (prima esecuzione) — set vuoto
     return new Set()
   }
 }

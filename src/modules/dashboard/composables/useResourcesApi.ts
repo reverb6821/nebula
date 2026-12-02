@@ -1,4 +1,4 @@
-import { runCmd } from '@/composables/useNeutralinoCmd'
+import { runCmd } from '@/composables/useNativeCmd'
 import type { ResourcesSnapshot } from '@/types/resources'
 
 const DELIM = '@@RES@@'

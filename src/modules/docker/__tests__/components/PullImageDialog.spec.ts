@@ -4,10 +4,10 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import PullImageDialog from '../../components/PullImageDialog.vue'
 
-vi.mock('@neutralinojs/lib', () => ({
+vi.mock('@/lib/storage', () => ({
   storage: {
-    getData: vi.fn<typeof import('@neutralinojs/lib')['storage']['getData']>().mockRejectedValue(new Error('NE_ST_NOSTKEY')),
-    setData: vi.fn<typeof import('@neutralinojs/lib')['storage']['setData']>().mockResolvedValue(undefined),
+    getData: vi.fn<typeof import('@/lib/storage')['storage']['getData']>().mockRejectedValue(new Error('NE_ST_NOSTKEY')),
+    setData: vi.fn<typeof import('@/lib/storage')['storage']['setData']>().mockResolvedValue(undefined),
   },
 }))
 

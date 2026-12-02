@@ -2,9 +2,7 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
 import { i18n } from './i18n/index.ts'
-import { init, events, app as neuApp } from '@neutralinojs/lib'
 import { useSettingsStore, applyToDOM } from './modules/settings/store'
-import { useProcessesStore } from '@/modules/process/store.ts'
 
 import App from './App.vue'
 import router from './router'
@@ -24,10 +22,6 @@ app.mount('#app')
 const settings = useSettingsStore()
 applyToDOM(settings.state)
 
-init()
-
-events.on('windowClose', async () => {
-  const processesStore = useProcessesStore()
-  await processesStore.stopAutoRefresh()
-  neuApp.exit()
-})
+// Chiusura finestra: non serve un handler JS. I processi avviati con
+// spawnStream vengono terminati dal backend all'uscita dell'app
+// (RunEvent::Exit in src-tauri/src/lib.rs).

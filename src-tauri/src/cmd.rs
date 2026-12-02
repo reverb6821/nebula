@@ -6,10 +6,15 @@
 //! che viene eseguita dalla shell di sistema (`sh -c` su Linux/macOS,
 //! `cmd /S /C` su Windows).
 //!
+//! `run_program` invece esegue un programma con argomenti separati, senza
+//! shell: i caratteri speciali (`;`, `|`, `$(...)`, ...) negli argomenti
+//! restano testo. Da preferire ogni volta che un argomento viene da dati
+//! esterni (nomi di container, immagini, input utente).
+//!
 //! Attenzione: `run_cmd` e `spawn_stream` eseguono qualsiasi stringa
 //! ricevuta dal webview, come faceva `os.execCommand` nella
-//! `nativeAllowList` di Neutralino. I valori interpolati nei comandi
-//! vanno validati lato frontend.
+//! `nativeAllowList` di Neutralino. Non interpolare mai dati esterni nella
+//! stringa: usare `run_program`.
 
 use std::collections::HashMap;
 use std::process::Stdio;
@@ -120,10 +125,8 @@ fn kill_tree(pid: u32) {
     }
 }
 
-/// Esegue un comando e attende la fine. Equivale a `os.execCommand`.
-#[tauri::command]
-pub async fn run_cmd(cmd: String) -> Result<CmdResult, String> {
-    let output = shell(&cmd)
+async fn collect(mut command: Command) -> Result<CmdResult, String> {
+    let output = command
         .stdin(Stdio::null())
         .output()
         .await
@@ -135,6 +138,23 @@ pub async fn run_cmd(cmd: String) -> Result<CmdResult, String> {
         // `None` quando il processo e' stato terminato da un segnale.
         exit_code: output.status.code().unwrap_or(-1),
     })
+}
+
+/// Esegue un comando shell e attende la fine. Equivale a `os.execCommand`.
+#[tauri::command]
+pub async fn run_cmd(cmd: String) -> Result<CmdResult, String> {
+    collect(shell(&cmd)).await
+}
+
+/// Esegue `program` con `args` passati cosi' come sono, senza shell.
+/// Nessun argomento viene interpretato: niente injection di comandi.
+#[tauri::command]
+pub async fn run_program(program: String, args: Vec<String>) -> Result<CmdResult, String> {
+    let mut command = Command::new(program);
+    command.args(args);
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    collect(command).await
 }
 
 /// Avvia un processo long-running e inoltra stdout/stderr sul `Channel`.
@@ -234,10 +254,9 @@ mod tests {
 
     #[test]
     fn run_cmd_returns_output_and_exit_code() {
-        let result = tauri::async_runtime::block_on(run_cmd(
-            "echo out; echo err >&2; exit 3".to_string(),
-        ))
-        .unwrap();
+        let result =
+            tauri::async_runtime::block_on(run_cmd("echo out; echo err >&2; exit 3".to_string()))
+                .unwrap();
         assert_eq!(result.stdout, "out\n");
         assert_eq!(result.stderr, "err\n");
         assert_eq!(result.exit_code, 3);
@@ -250,6 +269,26 @@ mod tests {
                 .unwrap();
         assert_eq!(result.stdout, "a\nb\n");
         assert_eq!(result.exit_code, 0);
+    }
+
+    #[test]
+    fn run_program_does_not_interpret_shell_syntax() {
+        let result = tauri::async_runtime::block_on(run_program(
+            "echo".to_string(),
+            vec!["a; echo injected".to_string(), "$(id)".to_string()],
+        ))
+        .unwrap();
+        assert_eq!(result.stdout, "a; echo injected $(id)\n");
+        assert_eq!(result.exit_code, 0);
+    }
+
+    #[test]
+    fn run_program_reports_missing_program() {
+        let result = tauri::async_runtime::block_on(run_program(
+            "nebula-dock-missing-program".to_string(),
+            vec![],
+        ));
+        assert!(result.is_err());
     }
 
     #[test]

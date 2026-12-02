@@ -8,7 +8,7 @@ import { SidebarTrigger } from '@/components/ui/sidebar'
 // Header bar GNOME: 56px, stesso fondo della finestra, nessun bordo.
 // Sinistra il trigger della sidebar, al centro titolo + stato (oppure un
 // componente custom, es. Tabs), a destra azioni ghost icon 40x40.
-// La finestra Neutralino e' decorata: niente pulsanti finestra.
+// La finestra Tauri e' decorata: niente pulsanti finestra.
 defineProps<{
   title: string
   subtitle?: string

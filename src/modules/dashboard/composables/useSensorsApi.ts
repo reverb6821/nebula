@@ -1,4 +1,4 @@
-import { runCmd } from '@/composables/useNeutralinoCmd'
+import { runCmd } from '@/composables/useNativeCmd'
 import type { SensorsSnapshot } from '@/types/resources'
 
 // ─── Dipendenze reali di questo file (non npm — pacchetti di sistema) ──────

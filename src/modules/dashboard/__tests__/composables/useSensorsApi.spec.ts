@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { runCmd } from '@/composables/useNeutralinoCmd'
+import { runCmd } from '@/composables/useNativeCmd'
 import { createSensorsSampler } from '../../composables/useSensorsApi'
 
-vi.mock('@/composables/useNeutralinoCmd', () => ({
-  runCmd: vi.fn<typeof import('@/composables/useNeutralinoCmd')['runCmd']>(),
+vi.mock('@/composables/useNativeCmd', () => ({
+  runCmd: vi.fn<typeof import('@/composables/useNativeCmd')['runCmd']>(),
 }))
 
 const mockedRunCmd = vi.mocked(runCmd)

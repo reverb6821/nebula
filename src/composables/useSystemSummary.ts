@@ -1,5 +1,5 @@
 import { onScopeDispose, ref } from 'vue'
-import { spawnStream, type CmdStream } from '@/composables/useNeutralinoCmd'
+import { spawnStream, type CmdStream } from '@/composables/useNativeCmd'
 
 // Riepilogo leggero per il footer della sidebar: utente, uptime e load
 // average. Lettura sola di /proc, nessuna modifica alla raccolta dati.
