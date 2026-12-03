@@ -84,7 +84,8 @@ src/
   App.vue
   main.ts
 src-tauri/
-  src/cmd.rs       # run_cmd, run_program, spawn_stream, stop_stream
+  src/cmd.rs       # run_cmd, run_program, spawn_stream, spawn_program, stop_stream
+  src/stats.rs     # read_system_stats (/proc counters, no process spawn)
   src/lib.rs       # plugins, command registration, exit cleanup
   build.rs         # app command manifest (permissions)
   capabilities/    # permissions granted to the main window
@@ -102,11 +103,14 @@ src-tauri/
   - `runProgram(program, args)` runs a program without a shell. Use it whenever an argument comes from data (ids, names, pids, user input).
   - `runCmd(cmd)` runs a shell string (`sh -c`). Only for constant strings (pipes, loops); never interpolate data into it.
   - `spawnStream(cmd, handlers)` keeps a long-running shell process alive and streams its output over a Tauri `Channel`. Same rule: constant strings only.
+  - `spawnProgramStream(program, args, handlers)` is the stream variant of `runProgram` (no shell): use it when a long-running command takes data arguments (e.g. `docker logs --follow <id>`).
+  - `readSystemStats()` returns the raw text of `/proc/stat`, `meminfo`, `net/dev`, `diskstats`, `loadavg`, `uptime` and RAPL energy, read natively without spawning processes. Use it for live counters instead of `cat` in `runCmd`.
 - Validate arguments before running a command (see `useDockerApi.ts`, `useDaemonAction.ts`, `useProcessApi.ts`): reject values that start with `-` or contain characters the target tool does not accept.
 - Privileged actions use `pkexec` through `runProgram`.
 - Never call `invoke` or Tauri plugin APIs directly from a component, store, or view.
 - Guard native access with `isTauri()` so the browser mode falls back to a mock (`console.debug` only, no throw).
 - Prefer `spawnStream` over polling (`setInterval` + repeated `runCmd`) for live data.
+- Run live sampling and streams only while a view shows them, and pause them while the window is hidden (`useDocumentVisibility`).
 
 ### 2. Tauri backend and permissions
 - A new Rust command goes in `src-tauri/src/`, is registered in `generate_handler!` in `lib.rs`, listed in `build.rs` (`AppManifest::commands`) and granted in `capabilities/default.json` (`allow-<command>`).
