@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useChartScroll } from '@/composables/useChartScroll'
 
 // Linea senza assi per KPI compatti (es. rete in System health).
 const props = withDefaults(defineProps<{
@@ -12,14 +13,26 @@ const props = withDefaults(defineProps<{
 
 const WIDTH = 300
 
+const pointCount = () => props.points ?? props.values.length
+
+// Scorrimento continuo a ogni nuovo campione, come TrendChart.
+const { style: scrollStyle, leads } = useChartScroll(
+  () => [props.values],
+  pointCount,
+  () => (pointCount() > 1 ? WIDTH / (pointCount() - 1) : 0),
+)
+
 const d = computed(() => {
-  const n = props.points ?? props.values.length
+  const n = pointCount()
   if (props.values.length < 2 || n < 2) return ''
+  const lead = leads.value[0] ?? null
   const offset = Math.max(0, n - props.values.length)
+  const all = lead === null ? props.values : [lead, ...props.values]
+  const first = lead === null ? offset : offset - 1
   const max = props.max > 0 ? props.max : 1
-  return props.values
+  return all
     .map((v, i) => {
-      const x = ((offset + i) * WIDTH) / (n - 1)
+      const x = ((first + i) * WIDTH) / (n - 1)
       const y = props.height - (Math.min(Math.max(v, 0), max) / max) * props.height
       return `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`
     })
@@ -34,6 +47,8 @@ svg(
   :viewBox="`0 0 ${WIDTH} ${height}`"
   preserveAspectRatio="none"
   aria-hidden="true"
+  class="overflow-hidden"
 )
-  path(:d="d" fill="none" :stroke="color" stroke-width="2" vector-effect="non-scaling-stroke")
+  g(:style="scrollStyle")
+    path(:d="d" fill="none" :stroke="color" stroke-width="2" vector-effect="non-scaling-stroke")
 </template>
