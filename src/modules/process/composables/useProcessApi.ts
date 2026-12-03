@@ -69,8 +69,9 @@ async function readShrMap(pids: number[]): Promise<Map<number, number>> {
   if (pids.length === 0) return map
 
   // I pid arrivano come parametri posizionali ("$@"), non interpolati nello
-  // script: lo script e' una costante.
-  const script = `for p in "$@"; do awk -v pid="$p" '{print pid, $3}' "/proc/$p/statm" 2>/dev/null; done`
+  // script: lo script e' una costante. `read` e' un builtin della shell:
+  // nessun processo per pid (prima un `awk` per ciascuno).
+  const script = `for p in "$@"; do { read -r _ _ shr _ < "/proc/$p/statm" && echo "$p $shr"; } 2>/dev/null; done`
   const args = pids.filter((p) => Number.isSafeInteger(p) && p > 0).map(String)
   if (args.length === 0) return map
   const { stdout } = await runProgram('sh', ['-c', script, 'sh', ...args])

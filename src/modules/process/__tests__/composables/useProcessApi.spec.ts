@@ -38,7 +38,7 @@ describe('listProcesses', () => {
   beforeEach(() => {
     mockRunCmd.mockReset()
     mockRunProgram.mockReset()
-    // readShrMap (awk su /proc/<pid>/statm) passa da runProgram
+    // readShrMap (read su /proc/<pid>/statm) passa da runProgram
     mockRunProgram.mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 })
   })
 
