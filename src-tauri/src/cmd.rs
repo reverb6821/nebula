@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
-use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 
 /// Su Windows evita che ogni comando apra una finestra di console.
@@ -221,31 +221,64 @@ pub fn stop_stream(registry: State<'_, StreamRegistry>, id: u32) {
     }
 }
 
-/// Inoltra l'output riga per riga, newline inclusa: il frontend accumula
-/// i dati in un buffer e li divide con i propri marker, come faceva con
-/// i chunk di Neutralino.
-async fn forward<R>(reader: R, channel: Channel<StreamEvent>, wrap: fn(String) -> StreamEvent)
+/// Dimensione massima di un blocco letto dalla pipe e inviato al frontend.
+const CHUNK_SIZE: usize = 64 * 1024;
+
+/// Inoltra l'output a blocchi (quello che la pipe ha pronto, fino a
+/// `CHUNK_SIZE`), non riga per riga: un `ps` di centinaia di righe diventa
+/// pochi messaggi IPC invece di uno per riga. Il frontend accumula i dati
+/// in un buffer e li divide con i propri marker, quindi i confini dei
+/// blocchi non contano. Una sequenza UTF-8 spezzata a fine blocco resta in
+/// attesa del blocco successivo.
+async fn forward<R>(mut reader: R, channel: Channel<StreamEvent>, wrap: fn(String) -> StreamEvent)
 where
     R: AsyncRead + Unpin,
 {
-    let mut reader = BufReader::new(reader);
-    let mut line = Vec::new();
+    let mut buf = vec![0u8; CHUNK_SIZE];
+    let mut pending: Vec<u8> = Vec::new();
     loop {
-        line.clear();
-        match reader.read_until(b'\n', &mut line).await {
+        let n = match reader.read(&mut buf).await {
             Ok(0) | Err(_) => break,
-            Ok(_) => {
-                // Webview chiusa o ricaricata: smette di leggere. La pipe si
-                // chiude e il processo riceve SIGPIPE alla prossima scrittura.
-                if channel
-                    .send(wrap(String::from_utf8_lossy(&line).into_owned()))
-                    .is_err()
-                {
-                    break;
-                }
-            }
+            Ok(n) => n,
+        };
+        pending.extend_from_slice(&buf[..n]);
+        let cut = utf8_complete_len(&pending);
+        if cut == 0 {
+            continue;
+        }
+        let rest = pending.split_off(cut);
+        let text = String::from_utf8_lossy(&pending).into_owned();
+        pending = rest;
+        // Webview chiusa o ricaricata: smette di leggere. La pipe si
+        // chiude e il processo riceve SIGPIPE alla prossima scrittura.
+        if channel.send(wrap(text)).is_err() {
+            return;
         }
     }
+    if !pending.is_empty() {
+        let _ = channel.send(wrap(String::from_utf8_lossy(&pending).into_owned()));
+    }
+}
+
+/// Lunghezza del prefisso di `bytes` che non termina con una sequenza
+/// UTF-8 incompleta (al massimo 3 byte restano esclusi).
+fn utf8_complete_len(bytes: &[u8]) -> usize {
+    let len = bytes.len();
+    for back in 1..=len.min(3) {
+        let b = bytes[len - back];
+        // Byte di continuazione (10xxxxxx): si risale fino al byte iniziale.
+        if b & 0xC0 == 0x80 {
+            continue;
+        }
+        let needed = match b {
+            0xF0..=0xFF => 4,
+            0xE0..=0xEF => 3,
+            0xC0..=0xDF => 2,
+            _ => 1,
+        };
+        return if needed > back { len - back } else { len };
+    }
+    len
 }
 
 #[cfg(all(test, unix))]
@@ -289,6 +322,50 @@ mod tests {
             vec![],
         ));
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn utf8_complete_len_keeps_split_sequences_pending() {
+        assert_eq!(utf8_complete_len(b"abc"), 3);
+        assert_eq!(utf8_complete_len(&[]), 0);
+        // "e accentata" = C3 A9: completa, poi spezzata dopo il primo byte.
+        assert_eq!(utf8_complete_len(&[b'a', 0xC3, 0xA9]), 3);
+        assert_eq!(utf8_complete_len(&[b'a', 0xC3]), 1);
+        // Carattere a 4 byte (F0 9F 9A 80) spezzato dopo 3 byte.
+        assert_eq!(utf8_complete_len(&[b'a', 0xF0, 0x9F, 0x9A]), 1);
+        assert_eq!(utf8_complete_len(&[0xF0, 0x9F, 0x9A, 0x80]), 4);
+    }
+
+    #[test]
+    fn forward_sends_output_in_chunks() {
+        use std::sync::Arc;
+        use tauri::ipc::InvokeResponseBody;
+
+        let received = Arc::new(Mutex::new(Vec::<String>::new()));
+        let sink = received.clone();
+        let channel = Channel::<StreamEvent>::new(move |body| {
+            if let InvokeResponseBody::Json(json) = body {
+                sink.lock().unwrap().push(json);
+            }
+            Ok(())
+        });
+
+        let input: String = (0..500).map(|i| format!("riga {i} \u{e8}\n")).collect();
+        tauri::async_runtime::block_on(forward(input.as_bytes(), channel, StreamEvent::Stdout));
+
+        let messages = received.lock().unwrap();
+        assert!(
+            messages.len() < 500,
+            "expected chunks, got one message per line"
+        );
+        let joined: String = messages
+            .iter()
+            .map(|m| {
+                let v: serde_json::Value = serde_json::from_str(m).unwrap();
+                v["data"].as_str().unwrap().to_string()
+            })
+            .collect();
+        assert_eq!(joined, input);
     }
 
     #[test]
