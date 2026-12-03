@@ -100,6 +100,14 @@ export async function listProcesses(): Promise<Process[]> {
   return parsePs(stdout, shrMap)
 }
 
+// Snapshot leggero senza SHR (un solo `ps`): per chi legge i processi
+// quando lo stream non e' attivo, es. il monitor degli avvisi.
+export async function snapshotProcesses(): Promise<Process[]> {
+  const { stdout, exitCode } = await runCmd(PS_CMD)
+  if (exitCode !== 0 || !stdout.trim()) return []
+  return parsePs(stdout, new Map())
+}
+
 // ─── Stream (auto-refresh) ──────────────────────────────────────────────────
 // Ogni tick aggiorna tutto tranne SHR (che lo store mantiene "appiccicato"
 // dall'ultimo fetch, per non aggiungere N letture di /proc/<pid>/statm al secondo).

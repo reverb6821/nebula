@@ -75,7 +75,11 @@ function refresh() {
   else void dockerStore.connect()
 }
 
+// "Top processes" legge lo stream dei processi: attivo solo con la vista aperta.
+let detachProcesses: (() => void) | null = null
+
 onMounted(() => {
+  detachProcesses = processesStore.attachViewer()
   setHeader({
     title: t('overview.title'),
     subtitle: t('overview.subtitle'),
@@ -88,6 +92,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  detachProcesses?.()
   resources.stop()
   clearHeader()
 })

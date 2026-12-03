@@ -1,15 +1,24 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { nextTick } from 'vue'
+import { nextTick, ref } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 import { useProcessesStore } from '@/modules/process/store'
 import type { Process } from '@/types/process'
+
+// Nuovo ref per test: gli store dei test precedenti restano in ascolto del loro.
+let visibility = ref<DocumentVisibilityState>('visible')
+
+vi.mock('@vueuse/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@vueuse/core')>()),
+  useDocumentVisibility: () => visibility,
+}))
 
 // Mock del confine reale dello store: le funzioni di useProcessApi.ts,
 // non runCmd/spawnStream sottostanti. Isola lo store dalla logica di
 // parsing (già coperta a parte in useProcessApi.spec.ts).
 vi.mock('@/modules/process/composables/useProcessApi', () => ({
   listProcesses: vi.fn<typeof import('@/modules/process/composables/useProcessApi')['listProcesses']>(),
+  snapshotProcesses: vi.fn<typeof import('@/modules/process/composables/useProcessApi')['snapshotProcesses']>(),
   startProcessStream: vi.fn<typeof import('@/modules/process/composables/useProcessApi')['startProcessStream']>(),
   killProcess: vi.fn<typeof import('@/modules/process/composables/useProcessApi')['killProcess']>(),
   terminateProcess: vi.fn<typeof import('@/modules/process/composables/useProcessApi')['terminateProcess']>(),
@@ -18,6 +27,7 @@ vi.mock('@/modules/process/composables/useProcessApi', () => ({
 
 import {
   listProcesses,
+  snapshotProcesses,
   startProcessStream,
   killProcess,
   terminateProcess,
@@ -26,6 +36,7 @@ import {
 
 const mockListProcesses = vi.mocked(listProcesses)
 const mockStartProcessStream = vi.mocked(startProcessStream)
+const mockSnapshotProcesses = vi.mocked(snapshotProcesses)
 const mockKillProcess = vi.mocked(killProcess)
 const mockTerminateProcess = vi.mocked(terminateProcess)
 const mockReniceProcess = vi.mocked(reniceProcess)
@@ -39,11 +50,19 @@ function makeProcess(overrides: Partial<Process> = {}): Process {
   }
 }
 
+// Store con una vista dei processi aperta: condizione per lo stream.
+function viewedStore() {
+  const store = useProcessesStore()
+  store.attachViewer()
+  return store
+}
+
 describe('useProcessesStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
-    // autoRefresh parte true e la watch immediate chiama subito
+    visibility = ref<DocumentVisibilityState>('visible')
+    // Con una vista agganciata (attachViewer) la watch chiama subito
     // startAutoRefresh(): senza questo default, ogni test partirebbe
     // con uno stream "appeso" in attesa di una Promise mai risolta.
     mockStartProcessStream.mockResolvedValue({ id: 1, stop: vi.fn<() => Promise<void>>().mockResolvedValue(undefined) })
@@ -290,20 +309,67 @@ describe('useProcessesStore', () => {
   })
 
   describe('auto-refresh', () => {
-    it('alla creazione (autoRefresh=true di default) avvia subito lo stream', () => {
+    it('senza viste aperte lo stream non parte', () => {
       useProcessesStore()
+      expect(mockStartProcessStream).not.toHaveBeenCalled()
+    })
+
+    it('agganciare una vista avvia lo stream, sganciare l\'ultima lo ferma', async () => {
+      const stop = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
+      mockStartProcessStream.mockResolvedValue({ id: 1, stop })
+      const store = useProcessesStore()
+
+      const detachA = store.attachViewer()
+      const detachB = store.attachViewer()
+      await flushPromises()
       expect(mockStartProcessStream).toHaveBeenCalledTimes(1)
+
+      detachA()
+      detachA()
+      await nextTick()
+      expect(stop).not.toHaveBeenCalled()
+
+      detachB()
+      await nextTick()
+      expect(stop).toHaveBeenCalledTimes(1)
+    })
+
+    it('ferma lo stream con la finestra nascosta e lo riavvia quando torna visibile', async () => {
+      const stop = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
+      mockStartProcessStream.mockResolvedValue({ id: 1, stop })
+      viewedStore()
+      await flushPromises()
+
+      visibility.value = 'hidden'
+      await nextTick()
+      expect(stop).toHaveBeenCalledTimes(1)
+
+      visibility.value = 'visible'
+      await nextTick()
+      expect(mockStartProcessStream).toHaveBeenCalledTimes(2)
+    })
+
+    it('chiude lo stream se la vista viene sganciata mentre parte', async () => {
+      const stop = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
+      mockStartProcessStream.mockResolvedValue({ id: 1, stop })
+      const store = useProcessesStore()
+
+      const detach = store.attachViewer()
+      await nextTick()
+      detach()
+      await flushPromises()
+
+      expect(stop).toHaveBeenCalledTimes(1)
     })
 
     it('disattivare autoRefresh ferma lo stream attivo', async () => {
       const stop = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
       mockStartProcessStream.mockResolvedValue({ id: 1, stop })
-      const store = useProcessesStore()
+      const store = viewedStore()
       // flushPromises, non solo nextTick: la Promise interna di
       // startAutoRefresh() (stream = await startProcessStream(...)) deve
       // essere risolta PRIMA di disattivare autoRefresh, altrimenti
-      // stopAutoRefresh() trova `stream` ancora null e non chiama stop
-      // — stessa race condition vista in settings/store.spec.ts.
+      // stopAutoRefresh() trova `stream` ancora null e non chiama stop.
       await flushPromises()
 
       store.autoRefresh = false
@@ -313,7 +379,7 @@ describe('useProcessesStore', () => {
     })
 
     it('riattivare autoRefresh dopo averlo fermato avvia un nuovo stream', async () => {
-      const store = useProcessesStore()
+      const store = viewedStore()
       await flushPromises()
 
       store.autoRefresh = false
@@ -324,10 +390,10 @@ describe('useProcessesStore', () => {
       expect(mockStartProcessStream).toHaveBeenCalledTimes(2)
     })
 
-    it('stopAutoRefresh (esposta per il cleanup in main.ts) ferma lo stream', async () => {
+    it('stopAutoRefresh ferma lo stream', async () => {
       const stop = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
       mockStartProcessStream.mockResolvedValue({ id: 1, stop })
-      const store = useProcessesStore()
+      const store = viewedStore()
       await flushPromises()
 
       await store.stopAutoRefresh()
@@ -341,7 +407,7 @@ describe('useProcessesStore', () => {
         onSnapshot = cb
         return { id: 1, stop: vi.fn<() => Promise<void>>().mockResolvedValue(undefined) }
       })
-      const store = useProcessesStore()
+      const store = viewedStore()
       await flushPromises()
 
       // Fetch iniziale con shrBytes "vero"
@@ -352,6 +418,28 @@ describe('useProcessesStore', () => {
       onSnapshot?.([makeProcess({ pid: 1, shrBytes: 0, cpuPercent: 99 })])
 
       expect(store.processes[0]).toMatchObject({ cpuPercent: 99, shrBytes: 12345 })
+    })
+  })
+
+  describe('collectNow', () => {
+    it('senza stream attivo legge uno snapshot leggero preservando shrBytes', async () => {
+      mockSnapshotProcesses.mockResolvedValue([makeProcess({ pid: 1, shrBytes: 0, cpuPercent: 50 })])
+      const store = useProcessesStore()
+      store.processes = [makeProcess({ pid: 1, shrBytes: 999 })]
+
+      const result = await store.collectNow()
+
+      expect(mockSnapshotProcesses).toHaveBeenCalledTimes(1)
+      expect(result[0]).toMatchObject({ cpuPercent: 50, shrBytes: 999 })
+    })
+
+    it('con lo stream attivo restituisce l\'elenco corrente senza lanciare ps', async () => {
+      const store = viewedStore()
+      await flushPromises()
+      store.processes = [makeProcess({ pid: 7 })]
+
+      await expect(store.collectNow()).resolves.toEqual([makeProcess({ pid: 7 })])
+      expect(mockSnapshotProcesses).not.toHaveBeenCalled()
     })
   })
 

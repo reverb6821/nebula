@@ -1,12 +1,13 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch, onScopeDispose } from 'vue'
-import { refDebounced } from '@vueuse/core'
+import { refDebounced, useDocumentVisibility } from '@vueuse/core'
 import type { Process, ProcessStatus, SortKey, SortDir } from '@/types/process'
 import type { CmdStream } from '@/composables/useNativeCmd'
 import { useAsyncState } from '@/composables/useAsyncState'
 import { usePendingSet } from '@/composables/usePendingSet'
 import {
   listProcesses,
+  snapshotProcesses,
   startProcessStream,
   killProcess,
   terminateProcess,
@@ -154,8 +155,23 @@ export const useProcessesStore = defineStore('processes', () => {
     processes.value = result
   }
 
-  function collectNow(): Promise<Process[]> {
-    return Promise.resolve(processes.value)
+  // SHR non viaggia sullo stream ne' sullo snapshot leggero (costerebbe una
+  // lettura di /proc/<pid>/statm per pid): resta "appiccicata" dall'ultimo
+  // fetch/refresh manuale finche' il pid esiste ancora.
+  function applySnapshot(snapshot: Process[]) {
+    const prevByPid = new Map(processes.value.map((p) => [p.pid, p]))
+    processes.value = snapshot.map((p) => ({
+      ...p,
+      shrBytes: prevByPid.get(p.pid)?.shrBytes ?? p.shrBytes,
+    }))
+  }
+
+  // Con lo stream attivo l'elenco e' gia' aggiornato; altrimenti (nessuna
+  // vista dei processi aperta) un solo `ps`, alla cadenza del chiamante.
+  async function collectNow(): Promise<Process[]> {
+    if (stream) return processes.value
+    applySnapshot(await snapshotProcesses())
+    return processes.value
   }
 
   // ─── Auto-refresh (stream) ──────────────────────────────────────────────────
@@ -165,25 +181,27 @@ export const useProcessesStore = defineStore('processes', () => {
   // quello che useAsyncState astrae. Resta gestito a mano, come prima.
 
   let stream: CmdStream | null = null
+  let streamStarting = false
 
   async function startAutoRefresh() {
-    if (stream) return
-    stream = await startProcessStream(
-      (snapshot) => {
-        // SHR non viaggia sullo stream (costerebbe una lettura di
-        // /proc/<pid>/statm per pid ogni secondo): resta "appiccicata"
-        // dall'ultimo fetch/refresh manuale finché il pid esiste ancora.
-        const prevByPid = new Map(processes.value.map((p) => [p.pid, p]))
-        processes.value = snapshot.map((p) => ({
-          ...p,
-          shrBytes: prevByPid.get(p.pid)?.shrBytes ?? p.shrBytes,
-        }))
-        loading.value = false
-        error.value = null
-      },
-      (message) => { error.value = message },
-      1,
-    )
+    if (stream || streamStarting) return
+    streamStarting = true
+    try {
+      const handle = await startProcessStream(
+        (snapshot) => {
+          applySnapshot(snapshot)
+          loading.value = false
+          error.value = null
+        },
+        (message) => { error.value = message },
+        1,
+      )
+      // Fermato mentre partiva: chiude subito il processo appena avviato.
+      if (streamWanted.value) stream = handle
+      else void handle.stop()
+    } finally {
+      streamStarting = false
+    }
   }
 
   async function stopAutoRefresh() {
@@ -193,8 +211,28 @@ export const useProcessesStore = defineStore('processes', () => {
     await s.stop()
   }
 
-  watch(autoRefresh, (enabled) => {
-    if (enabled) startAutoRefresh()
+  // Lo stream `ps` gira solo mentre una vista lo mostra (Processes,
+  // Overview), con la finestra visibile e l'aggiornamento continuo attivo.
+  const viewers = ref(0)
+  const visibility = useDocumentVisibility()
+  const streamWanted = computed(
+    () => autoRefresh.value && viewers.value > 0 && visibility.value !== 'hidden',
+  )
+
+  // Da chiamare al mount di una vista; la funzione restituita va chiamata
+  // all'unmount.
+  function attachViewer(): () => void {
+    viewers.value++
+    let attached = true
+    return () => {
+      if (!attached) return
+      attached = false
+      viewers.value--
+    }
+  }
+
+  watch(streamWanted, (wanted) => {
+    if (wanted) startAutoRefresh()
     else stopAutoRefresh()
   }, { immediate: true })
 
@@ -235,6 +273,6 @@ export const useProcessesStore = defineStore('processes', () => {
     selectedPid, select,
     setError, fetch, collectNow, setSort, kill, terminate, renice, niceStep,
     toggleStatusFilter, setStatusFilter, resetFilters,
-    stopAutoRefresh,
+    stopAutoRefresh, attachViewer,
   }
 })

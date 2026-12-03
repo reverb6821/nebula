@@ -46,12 +46,19 @@ function syncHeader() {
   })
 }
 
+// Lo stream dei processi resta attivo solo mentre la vista e' aperta.
+let detachViewer: (() => void) | null = null
+
 onMounted(() => {
   syncHeader()
   void store.fetch()
+  detachViewer = store.attachViewer()
 })
 watch([subtitle, loading, autoRefresh], syncHeader)
-onUnmounted(clearHeader)
+onUnmounted(() => {
+  detachViewer?.()
+  clearHeader()
+})
 
 // ─── Filtri ─────────────────────────────────────────────────────────────────
 
