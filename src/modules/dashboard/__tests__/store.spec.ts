@@ -21,10 +21,21 @@ vi.mock('../composables/useResourcesApi', () => ({
   ),
 }))
 
+type SensorsSampler = ReturnType<typeof import('../composables/useSensorsApi')['createSensorsSampler']>
+
+const startGpuStream = vi.fn<() => void>()
+const stopGpuStream = vi.fn<() => void>()
+
+function sensorsSampler(value: SensorsSnapshot): SensorsSampler {
+  return {
+    sample: vi.fn<SensorsSampler['sample']>().mockResolvedValue(value),
+    startGpuStream,
+    stopGpuStream,
+  }
+}
+
 vi.mock('../composables/useSensorsApi', () => ({
-  createSensorsSampler: vi.fn<typeof import('../composables/useSensorsApi')['createSensorsSampler']>(
-    () => vi.fn<ReturnType<typeof import('../composables/useSensorsApi')['createSensorsSampler']>>(),
-  ),
+  createSensorsSampler: vi.fn<typeof import('../composables/useSensorsApi')['createSensorsSampler']>(),
 }))
 
 const snapshot: ResourcesSnapshot = {
@@ -65,7 +76,7 @@ describe('useResourcesStore', () => {
     const { createResourcesSampler } = await import('../composables/useResourcesApi')
     const { createSensorsSampler } = await import('../composables/useSensorsApi')
     vi.mocked(createResourcesSampler).mockReturnValue(vi.fn().mockResolvedValue(snapshot))
-    vi.mocked(createSensorsSampler).mockReturnValue(vi.fn().mockResolvedValue(sensors))
+    vi.mocked(createSensorsSampler).mockReturnValue(sensorsSampler(sensors))
 
     const store = useResourcesStore()
     store.start()
@@ -81,13 +92,14 @@ describe('useResourcesStore', () => {
     expect(store.cpuTempHistory).toEqual([55])
     expect(store.gpuPowerAvg).toBe(40)
     expect(resume).toHaveBeenCalled()
+    expect(startGpuStream).toHaveBeenCalledOnce()
   })
 
   it('reports unavailable sensors and clamps history to 60 samples', async () => {
     const { createResourcesSampler } = await import('../composables/useResourcesApi')
     const { createSensorsSampler } = await import('../composables/useSensorsApi')
     vi.mocked(createResourcesSampler).mockReturnValue(vi.fn().mockResolvedValue(snapshot))
-    vi.mocked(createSensorsSampler).mockReturnValue(vi.fn().mockResolvedValue({
+    vi.mocked(createSensorsSampler).mockReturnValue(sensorsSampler({
       cpuTempC: null,
       gpuTempC: null,
       cpuPowerW: null,
@@ -106,5 +118,6 @@ describe('useResourcesStore', () => {
     expect(store.netMaxRate).toBe(1024 * 1024)
     store.stop()
     expect(pause).toHaveBeenCalled()
+    expect(stopGpuStream).toHaveBeenCalledOnce()
   })
 })

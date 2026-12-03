@@ -38,7 +38,8 @@ export const useResourcesStore = defineStore('resources', () => {
   const gpuPowerHistory = ref<number[]>([])
 
   const sampleResources = createResourcesSampler()
-  const sampleSensors = createSensorsSampler()
+  const sensorsSampler = createSensorsSampler()
+  const sampleSensors = sensorsSampler.sample
   let sensorsSampled = false
   let dashboardRunning = false
 
@@ -94,12 +95,14 @@ export const useResourcesStore = defineStore('resources', () => {
   function start() {
     dashboardRunning = true
     tickCount = 0
+    sensorsSampler.startGpuStream()
     tick().then(() => resume())
   }
 
   function stop() {
     dashboardRunning = false
     pause()
+    sensorsSampler.stopGpuStream()
   }
 
   const netMaxRate = computed(() =>

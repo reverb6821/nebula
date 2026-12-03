@@ -1,4 +1,4 @@
-import { runCmd } from '@/composables/useNativeCmd'
+import { readSystemStats, runProgram, spawnStream, type CmdStream } from '@/composables/useNativeCmd'
 import type { SensorsSnapshot } from '@/types/resources'
 
 // ─── Dipendenze reali di questo file (non npm — pacchetti di sistema) ──────
@@ -13,8 +13,11 @@ import type { SensorsSnapshot } from '@/types/resources'
 //   temperatura arriva da lm-sensors (chip amdgpu/i915), ma non la potenza
 //   (non c'è un equivalente RAPL-like universale per le GPU non-NVIDIA).
 
-const D1 = '@@SENS_D1@@'
-const D2 = '@@SENS_D2@@'
+const NVIDIA_QUERY = ['--query-gpu=temperature.gpu,power.draw', '--format=csv,noheader,nounits']
+// Stringa costante: nvidia-smi resta vivo e stampa una riga ogni 3s, invece
+// di essere riavviato a ogni campione (l'avvio del driver e' la parte cara).
+const NVIDIA_LOOP_MS = 3000
+const NVIDIA_STREAM_CMD = `nvidia-smi ${NVIDIA_QUERY.join(' ')} -lms ${NVIDIA_LOOP_MS}`
 
 const CPU_CHIP_RE = /^(coretemp|k10temp|zenpower|cpu)/i
 const CPU_LABEL_RE = /package|tdie|tctl/i
@@ -88,27 +91,85 @@ function parseNvidiaSmi(raw: string): { gpuTempC: number | null; gpuPowerW: numb
 // Il contatore energy_uj si azzera (wrap) al superamento di un tetto
 // massimo: se il delta risulta negativo il campione viene scartato invece
 // di mostrare un valore negativo privo di senso.
+//
+// La GPU NVIDIA si legge da uno stream `nvidia-smi -lms` mentre la
+// dashboard e' aperta (startGpuStream/stopGpuStream); senza stream attivo
+// (es. monitor avvisi in background) `sample` fa una lettura singola.
+// Un programma assente (lm-sensors o nvidia-smi) viene ricordato e non
+// piu' rilanciato.
 export function createSensorsSampler() {
   let prevEnergyUj: number | null = null
   let prevTimestamp = 0
 
-  return async function sample(): Promise<SensorsSnapshot> {
-    const { stdout } = await runCmd(
-      `sensors -j 2>/dev/null; echo "${D1}"; ` +
-      `cat /sys/class/powercap/intel-rapl:0/energy_uj 2>/dev/null; echo "${D2}"; ` +
-      `nvidia-smi --query-gpu=temperature.gpu,power.draw --format=csv,noheader,nounits 2>/dev/null`,
-    )
+  let sensorsMissing = false
+  let nvidiaMissing = false
+  let gpu: { gpuTempC: number | null; gpuPowerW: number | null } = { gpuTempC: null, gpuPowerW: null }
+  let gpuStream: CmdStream | null = null
+  let gpuStreamWanted = false
+  let gpuBuffer = ''
 
-    const [sensorsRaw = '', raplRaw = '', nvidiaRaw = ''] = stdout.split(
-      new RegExp(`${D1}|${D2}`),
-    )
+  async function readSensorsJson(): Promise<string> {
+    if (sensorsMissing) return ''
+    try {
+      return (await runProgram('sensors', ['-j'])).stdout
+    } catch {
+      sensorsMissing = true
+      return ''
+    }
+  }
+
+  async function readNvidiaOnce(): Promise<void> {
+    if (nvidiaMissing) return
+    try {
+      const { stdout, exitCode } = await runProgram('nvidia-smi', NVIDIA_QUERY)
+      gpu = exitCode === 0 ? parseNvidiaSmi(stdout) : { gpuTempC: null, gpuPowerW: null }
+    } catch {
+      nvidiaMissing = true
+    }
+  }
+
+  function startGpuStream() {
+    gpuStreamWanted = true
+    if (nvidiaMissing || gpuStream) return
+    gpuBuffer = ''
+    spawnStream(NVIDIA_STREAM_CMD, {
+      onStdout(data) {
+        const lines = (gpuBuffer + data).split('\n')
+        gpuBuffer = lines.pop() ?? ''
+        const last = lines.filter((l) => l.trim()).pop()
+        if (last !== undefined) gpu = parseNvidiaSmi(last)
+      },
+      onExit(code) {
+        gpuStream = null
+        // 127: comando non trovato dalla shell.
+        if (code === 127) nvidiaMissing = true
+      },
+    }).then((handle) => {
+      if (gpuStreamWanted) gpuStream = handle
+      else void handle.stop()
+    }).catch(() => {
+      nvidiaMissing = true
+    })
+  }
+
+  function stopGpuStream() {
+    gpuStreamWanted = false
+    void gpuStream?.stop()
+    gpuStream = null
+  }
+
+  async function sample(): Promise<SensorsSnapshot> {
+    const [sensorsRaw, stats] = await Promise.all([
+      readSensorsJson(),
+      readSystemStats(),
+      gpuStream ? Promise.resolve() : readNvidiaOnce(),
+    ])
 
     const { cpuTempC, gpuTempC: sensorsGpuTemp } = parseSensorsJson(sensorsRaw)
-    const nvidia = parseNvidiaSmi(nvidiaRaw)
 
     const now = Date.now()
     let cpuPowerW: number | null = null
-    const energyUj = parseInt(raplRaw.trim(), 10)
+    const energyUj = parseInt(stats.raplEnergyUj.trim(), 10)
 
     if (!isNaN(energyUj)) {
       if (prevEnergyUj !== null) {
@@ -122,9 +183,11 @@ export function createSensorsSampler() {
 
     return {
       cpuTempC,
-      gpuTempC: nvidia.gpuTempC ?? sensorsGpuTemp,
+      gpuTempC: gpu.gpuTempC ?? sensorsGpuTemp,
       cpuPowerW,
-      gpuPowerW: nvidia.gpuPowerW,
+      gpuPowerW: gpu.gpuPowerW,
     }
   }
+
+  return { sample, startGpuStream, stopGpuStream }
 }
