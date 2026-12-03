@@ -8,6 +8,7 @@ fn main() {
             "run_program",
             "spawn_stream",
             "stop_stream",
+            "read_system_stats",
         ]),
     ))
     .expect("failed to run tauri-build");

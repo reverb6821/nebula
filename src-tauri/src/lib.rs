@@ -1,4 +1,5 @@
 mod cmd;
+mod stats;
 
 use tauri::Manager;
 
@@ -14,7 +15,8 @@ pub fn run() {
             cmd::run_cmd,
             cmd::run_program,
             cmd::spawn_stream,
-            cmd::stop_stream
+            cmd::stop_stream,
+            stats::read_system_stats
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

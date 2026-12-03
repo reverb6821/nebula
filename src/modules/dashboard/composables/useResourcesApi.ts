@@ -1,7 +1,5 @@
-import { runCmd } from '@/composables/useNativeCmd'
+import { readSystemStats } from '@/composables/useNativeCmd'
 import type { ResourcesSnapshot } from '@/types/resources'
-
-const DELIM = '@@RES@@'
 
 interface RawCpu { total: number; idle: number }
 interface RawCounters {
@@ -81,26 +79,24 @@ function parseDiskStats(raw: string): { readSectors: number; writeSectors: numbe
 }
 
 async function readRawCounters(): Promise<RawCounters | null> {
-  const { stdout, exitCode } = await runCmd(
-    `cat /proc/stat; echo "${DELIM}"; cat /proc/meminfo; echo "${DELIM}"; cat /proc/net/dev; echo "${DELIM}"; cat /proc/diskstats`,
-  )
-  if (exitCode !== 0) return null
+  const raw = await readSystemStats()
+  if (!raw.stat) return null
 
-  const [statRaw, memRaw, netRaw, diskRaw] = stdout.split(DELIM)
-  const { cpuOverall, cpuCores } = parseStat(statRaw ?? '')
-  const { rx, tx } = parseNetDev(netRaw ?? '')
-  const { readSectors, writeSectors } = parseDiskStats(diskRaw ?? '')
+  const memRaw = raw.meminfo
+  const { cpuOverall, cpuCores } = parseStat(raw.stat)
+  const { rx, tx } = parseNetDev(raw.netDev)
+  const { readSectors, writeSectors } = parseDiskStats(raw.diskstats)
 
   return {
     timestamp: Date.now(),
     cpuOverall,
     cpuCores,
-    memTotalKb: parseMemKb(memRaw ?? '', 'MemTotal'),
-    memAvailableKb: parseMemKb(memRaw ?? '', 'MemAvailable'),
-    cachedKb: parseMemKb(memRaw ?? '', 'Cached'),
-    buffersKb: parseMemKb(memRaw ?? '', 'Buffers'),
-    swapTotalKb: parseMemKb(memRaw ?? '', 'SwapTotal'),
-    swapFreeKb: parseMemKb(memRaw ?? '', 'SwapFree'),
+    memTotalKb: parseMemKb(memRaw, 'MemTotal'),
+    memAvailableKb: parseMemKb(memRaw, 'MemAvailable'),
+    cachedKb: parseMemKb(memRaw, 'Cached'),
+    buffersKb: parseMemKb(memRaw, 'Buffers'),
+    swapTotalKb: parseMemKb(memRaw, 'SwapTotal'),
+    swapFreeKb: parseMemKb(memRaw, 'SwapFree'),
     netRxBytes: rx,
     netTxBytes: tx,
     diskReadSectors: readSectors,

@@ -1,13 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { runCmd } from '@/composables/useNativeCmd'
+import { readSystemStats, type SystemStatsRaw } from '@/composables/useNativeCmd'
 import { createResourcesSampler } from '../../composables/useResourcesApi'
 
 vi.mock('@/composables/useNativeCmd', () => ({
-  runCmd: vi.fn<typeof import('@/composables/useNativeCmd')['runCmd']>(),
+  readSystemStats: vi.fn<typeof import('@/composables/useNativeCmd')['readSystemStats']>(),
 }))
 
-const mockedRunCmd = vi.mocked(runCmd)
-const DELIM = '@@RES@@'
+const mockedReadStats = vi.mocked(readSystemStats)
 let nowSpy: ReturnType<typeof vi.spyOn>
 
 function rawResources({
@@ -15,8 +14,8 @@ function rawResources({
   mem = 'MemTotal: 1000 kB\nMemAvailable: 400 kB\nCached: 100 kB\nBuffers: 50 kB\nSwapTotal: 200 kB\nSwapFree: 150 kB',
   net = '  lo: 10 0 0 0 0 0 0 0 20\neth0: 1000 0 0 0 0 0 0 0 2000',
   disk = '   8       0 sda 10 0 20 0 0 30 20 0 0\n   8       1 sda1 100 0 200 0 0 300 0 0 0',
-}: { cpu?: string; mem?: string; net?: string; disk?: string } = {}) {
-  return [cpu, mem, net, disk].join(DELIM)
+}: { cpu?: string; mem?: string; net?: string; disk?: string } = {}): SystemStatsRaw {
+  return { stat: cpu, meminfo: mem, netDev: net, diskstats: disk, loadavg: '', uptime: '', raplEnergyUj: '' }
 }
 
 describe('createResourcesSampler', () => {
@@ -26,18 +25,14 @@ describe('createResourcesSampler', () => {
   })
 
   it('returns null for the first sample and computes deltas for the next one', async () => {
-    mockedRunCmd
-      .mockResolvedValueOnce({ stdout: rawResources(), stderr: '', exitCode: 0 })
-      .mockResolvedValueOnce({
-        stdout: rawResources({
+    mockedReadStats
+      .mockResolvedValueOnce(rawResources())
+      .mockResolvedValueOnce(rawResources({
           cpu: 'cpu 120 0 0 110 0\ncpu0 60 0 0 55 0',
           mem: 'MemTotal: 1000 kB\nMemAvailable: 300 kB\nCached: 120 kB\nBuffers: 80 kB\nSwapTotal: 200 kB\nSwapFree: 100 kB',
           net: '  lo: 10 0 0 0 0 0 0 0 20\neth0: 3000 0 0 0 0 0 0 0 5000',
           disk: '   8       0 sda 10 0 30 0 0 50 40 0 0',
-        }),
-        stderr: '',
-        exitCode: 0,
-      })
+        }))
 
     const sample = createResourcesSampler()
     await expect(sample()).resolves.toBeNull()
@@ -57,8 +52,8 @@ describe('createResourcesSampler', () => {
     })
   })
 
-  it('returns null when the command fails', async () => {
-    mockedRunCmd.mockResolvedValue({ stdout: '', stderr: 'failed', exitCode: 1 })
+  it('returns null when /proc/stat is unavailable', async () => {
+    mockedReadStats.mockResolvedValue(rawResources({ cpu: '' }))
     await expect(createResourcesSampler()()).resolves.toBeNull()
   })
 })

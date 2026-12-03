@@ -1,4 +1,4 @@
-import { runCmd } from '@/composables/useNativeCmd'
+import { readSystemStats } from '@/composables/useNativeCmd'
 
 export interface CpuCoreLoad { id: number; percent: number }
 
@@ -17,8 +17,6 @@ interface RawCounters {
   overall: RawCpu
   cores: (RawCpu & { id: number })[]
 }
-
-const DELIM = '@@SYS_METERS@@'
 
 function parseCpuLine(line: string): { label: string } & RawCpu {
   const parts = line.trim().split(/\s+/)
@@ -63,24 +61,21 @@ export function createSystemMetersSampler() {
   let prev: RawCounters | null = null
 
   return async function sample(): Promise<SystemMeters | null> {
-    const { stdout, exitCode } = await runCmd(
-      `cat /proc/stat; echo "${DELIM}"; cat /proc/meminfo; echo "${DELIM}"; cat /proc/loadavg; echo "${DELIM}"; cat /proc/uptime`,
-    )
-    if (exitCode !== 0) return null
+    const { stat: statRaw, meminfo: memRaw, loadavg: loadRaw, uptime: uptimeRaw } = await readSystemStats()
+    if (!statRaw) return null
 
-    const [statRaw, memRaw, loadRaw, uptimeRaw] = stdout.split(DELIM)
-    const curr = parseStat(statRaw ?? '')
+    const curr = parseStat(statRaw)
 
-    const memTotalKb     = parseMemKb(memRaw ?? '', 'MemTotal')
-    const memAvailableKb = parseMemKb(memRaw ?? '', 'MemAvailable')
-    const swapTotalKb    = parseMemKb(memRaw ?? '', 'SwapTotal')
-    const swapFreeKb     = parseMemKb(memRaw ?? '', 'SwapFree')
+    const memTotalKb     = parseMemKb(memRaw, 'MemTotal')
+    const memAvailableKb = parseMemKb(memRaw, 'MemAvailable')
+    const swapTotalKb    = parseMemKb(memRaw, 'SwapTotal')
+    const swapFreeKb     = parseMemKb(memRaw, 'SwapFree')
 
-    const loadParts = (loadRaw ?? '').trim().split(/\s+/).map(Number)
+    const loadParts = loadRaw.trim().split(/\s+/).map(Number)
     const loadAvg: [number, number, number] = [
       loadParts[0] || 0, loadParts[1] || 0, loadParts[2] || 0,
     ]
-    const uptimeSeconds = parseFloat((uptimeRaw ?? '').trim().split(/\s+/)[0] ?? '0') || 0
+    const uptimeSeconds = parseFloat(uptimeRaw.trim().split(/\s+/)[0] ?? '0') || 0
 
     let cores: CpuCoreLoad[] = curr.cores.map((c) => ({ id: c.id, percent: 0 }))
     if (prev) {

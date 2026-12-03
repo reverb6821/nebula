@@ -12,6 +12,7 @@
     "allow-run-program",
     "allow-spawn-stream",
     "allow-stop-stream",
+    "allow-read-system-stats",
     "store:default",
     "notification:default",
     {

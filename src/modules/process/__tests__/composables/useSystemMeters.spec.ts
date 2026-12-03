@@ -2,14 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createSystemMetersSampler } from '../../composables/useSystemMeters'
 
 vi.mock('@/composables/useNativeCmd', () => ({
-  runCmd: vi.fn<typeof import('@/composables/useNativeCmd')['runCmd']>(),
+  readSystemStats: vi.fn<typeof import('@/composables/useNativeCmd')['readSystemStats']>(),
 }))
 
-import { runCmd } from '../../../../composables/useNativeCmd'
+import { readSystemStats, type SystemStatsRaw } from '@/composables/useNativeCmd'
 
-const mockRunCmd = vi.mocked(runCmd)
-
-const DELIM = '@@SYS_METERS@@'
+const mockReadStats = vi.mocked(readSystemStats)
 
 // t0: overall total=1000 idle=850 (user100 nice0 system50 idle800 iowait50);
 //     cpu0 total=500 idle=425 (metà dei valori overall, stessa proporzione)
@@ -37,24 +35,24 @@ const MEMINFO = [
 const LOADAVG = '1.50 1.20 0.90 2/300 12345'
 const UPTIME = '12345.67 54321.00'
 
-function mockStdout(stat: string) {
-  return [stat, MEMINFO, LOADAVG, UPTIME].join(DELIM)
+function rawStats(stat: string): SystemStatsRaw {
+  return { stat, meminfo: MEMINFO, netDev: '', diskstats: '', loadavg: LOADAVG, uptime: UPTIME, raplEnergyUj: '' }
 }
 
 describe('createSystemMetersSampler', () => {
   beforeEach(() => {
-    mockRunCmd.mockReset()
+    mockReadStats.mockReset()
   })
 
-  it('torna null se il comando fallisce (exitCode !== 0)', async () => {
-    mockRunCmd.mockResolvedValue({ stdout: '', stderr: 'boom', exitCode: 1 })
+  it('torna null se /proc/stat non e\' disponibile', async () => {
+    mockReadStats.mockResolvedValue(rawStats(''))
     const sample = createSystemMetersSampler()
 
     expect(await sample()).toBeNull()
   })
 
   it('al primo campione, senza un precedente con cui calcolare il delta, i core hanno percent 0', async () => {
-    mockRunCmd.mockResolvedValue({ stdout: mockStdout(STAT_T0), stderr: '', exitCode: 0 })
+    mockReadStats.mockResolvedValue(rawStats(STAT_T0))
     const sample = createSystemMetersSampler()
 
     const result = await sample()
@@ -64,17 +62,17 @@ describe('createSystemMetersSampler', () => {
   it('dal secondo campione in poi calcola il delta CPU corretto (overall e per-core)', async () => {
     const sample = createSystemMetersSampler()
 
-    mockRunCmd.mockResolvedValueOnce({ stdout: mockStdout(STAT_T0), stderr: '', exitCode: 0 })
+    mockReadStats.mockResolvedValueOnce(rawStats(STAT_T0))
     await sample()
 
-    mockRunCmd.mockResolvedValueOnce({ stdout: mockStdout(STAT_T1), stderr: '', exitCode: 0 })
+    mockReadStats.mockResolvedValueOnce(rawStats(STAT_T1))
     const result = await sample()
 
     expect(result?.cores).toEqual([{ id: 0, percent: 15 }])
   })
 
   it('calcola memoria e swap usati/totali in byte da /proc/meminfo', async () => {
-    mockRunCmd.mockResolvedValue({ stdout: mockStdout(STAT_T0), stderr: '', exitCode: 0 })
+    mockReadStats.mockResolvedValue(rawStats(STAT_T0))
     const sample = createSystemMetersSampler()
 
     const result = await sample()
@@ -86,7 +84,7 @@ describe('createSystemMetersSampler', () => {
   })
 
   it('legge loadAvg e uptimeSeconds dai rispettivi file /proc', async () => {
-    mockRunCmd.mockResolvedValue({ stdout: mockStdout(STAT_T0), stderr: '', exitCode: 0 })
+    mockReadStats.mockResolvedValue(rawStats(STAT_T0))
     const sample = createSystemMetersSampler()
 
     const result = await sample()
@@ -96,14 +94,14 @@ describe('createSystemMetersSampler', () => {
   })
 
   it('due istanze diverse del sampler non condividono lo stato "prev"', async () => {
-    mockRunCmd.mockResolvedValue({ stdout: mockStdout(STAT_T0), stderr: '', exitCode: 0 })
+    mockReadStats.mockResolvedValue(rawStats(STAT_T0))
 
     const sampleA = createSystemMetersSampler()
     const sampleB = createSystemMetersSampler()
 
     await sampleA() // popola il prev di A
 
-    mockRunCmd.mockResolvedValueOnce({ stdout: mockStdout(STAT_T1), stderr: '', exitCode: 0 })
+    mockReadStats.mockResolvedValueOnce(rawStats(STAT_T1))
     // B non ha ancora un prev proprio: anche ricevendo il campione "t1",
     // per B è il PRIMO campione in assoluto → percent 0, non 15.
     const resultB = await sampleB()

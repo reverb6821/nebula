@@ -30,6 +30,33 @@ export async function runProgram(program: string, args: string[]): Promise<CmdRe
   return invoke<CmdResult>('run_program', { program, args })
 }
 
+// ─── Contatori di sistema ──────────────────────────────────────────────────
+// Testo grezzo di /proc/stat, /proc/meminfo, ... letto dal backend senza
+// avviare processi (src-tauri/src/stats.rs). Un file assente e' una
+// stringa vuota (es. su Windows, o RAPL su CPU non Intel).
+
+export interface SystemStatsRaw {
+  stat: string
+  meminfo: string
+  netDev: string
+  diskstats: string
+  loadavg: string
+  uptime: string
+  raplEnergyUj: string
+}
+
+const EMPTY_SYSTEM_STATS: SystemStatsRaw = {
+  stat: '', meminfo: '', netDev: '', diskstats: '', loadavg: '', uptime: '', raplEnergyUj: '',
+}
+
+export async function readSystemStats(): Promise<SystemStatsRaw> {
+  if (!isTauri()) {
+    console.debug('[native mock] readSystemStats')
+    return { ...EMPTY_SYSTEM_STATS }
+  }
+  return invoke<SystemStatsRaw>('read_system_stats')
+}
+
 // ─── Streaming (processo long-running) ─────────────────────────────────────
 // Il processo resta vivo e il backend inoltra l'output su un Channel,
 // invece di rilanciare un comando da un setInterval lato JS. Utile per

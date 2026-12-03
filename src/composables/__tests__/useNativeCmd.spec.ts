@@ -23,7 +23,7 @@ vi.mock('@tauri-apps/api/core', () => ({
   Channel: core.FakeChannel,
 }))
 
-import { runCmd, runProgram, spawnStream } from '@/composables/useNativeCmd'
+import { readSystemStats, runCmd, runProgram, spawnStream } from '@/composables/useNativeCmd'
 
 function emit(msg: Message) {
   core.FakeChannel.last!.onmessage(msg)
@@ -61,6 +61,20 @@ describe('runProgram', () => {
     core.invoke.mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 })
     await runProgram('docker', ['pull', 'a; id'])
     expect(core.invoke).toHaveBeenCalledWith('run_program', { program: 'docker', args: ['pull', 'a; id'] })
+  })
+})
+
+describe('readSystemStats', () => {
+  it('returns empty counters outside Tauri without invoking', async () => {
+    core.isTauri.mockReturnValue(false)
+    await expect(readSystemStats()).resolves.toMatchObject({ stat: '', meminfo: '' })
+    expect(core.invoke).not.toHaveBeenCalled()
+  })
+
+  it('invokes read_system_stats', async () => {
+    core.invoke.mockResolvedValue({ stat: 'cpu 1' })
+    await expect(readSystemStats()).resolves.toEqual({ stat: 'cpu 1' })
+    expect(core.invoke).toHaveBeenCalledWith('read_system_stats')
   })
 })
 
