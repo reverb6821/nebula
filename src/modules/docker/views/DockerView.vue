@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { storeToRefs } from 'pinia'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { ConfirmDialog, SearchField, SharedAlert, StatusDot } from '@/components/shared'
+import { ConfirmDialog, SearchField, SharedAlert, StatTile } from '@/components/shared'
 import { usePageHeader } from '@/composables/usePageHeader'
 import type { DockerContainer, DockerImage } from '@/types/docker'
 import { useDockerStore } from '../store'
@@ -27,9 +27,15 @@ function setTab(tab: 'containers' | 'images') {
   activeTab.value = tab
 }
 
+const subtitle = computed(() => connected.value
+  ? t('docker.subtitle', { running: runningCount.value, images: images.value.length })
+  : t('docker.engineUnavailable'))
+
 function syncHeader() {
   setHeader({
     title: t('docker.title'),
+    subtitle: subtitle.value,
+    live: connected.value,
     titleComponent: DockerTabs,
     titleProps: {
       modelValue: activeTab.value,
@@ -48,7 +54,7 @@ onMounted(() => {
   syncHeader()
   void store.connect()
 })
-watch([activeTab, loading], syncHeader)
+watch([activeTab, loading, subtitle, connected], syncHeader)
 onUnmounted(clearHeader)
 
 // ─── Stat ───────────────────────────────────────────────────────────────────
@@ -112,7 +118,8 @@ async function runAction(action: () => Promise<void>) {
 </script>
 
 <template lang="pug">
-div(class="mx-auto flex w-full max-w-[1120px] flex-col gap-5 px-8 pt-2 pb-12")
+//- Containers "Modern" (design/nebula-handoff/source/Docker.dc.html)
+div(class="flex flex-col gap-2.5 pb-2.5")
   SharedAlert(
     v-if="!connected && !loading"
     variant="warning"
@@ -121,31 +128,28 @@ div(class="mx-auto flex w-full max-w-[1120px] flex-col gap-5 px-8 pt-2 pb-12")
   )
   SharedAlert(v-else-if="error" variant="destructive" :title="t('common.error')" :description="error")
 
-  //- Stato engine
-  section(:aria-label="t('docker.engineLabel')" class="grid grid-cols-[repeat(auto-fit,minmax(min(200px,100%),1fr))] gap-3")
-    div(class="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-[18px] py-4")
-      span(class="text-xs font-semibold text-muted-foreground") {{ t('docker.engine') }}
-      span(class="flex items-center gap-2 text-lg font-bold")
-        StatusDot(:tone="connected ? 'running' : 'idle'")
-        | {{ connected ? t('docker.engineActive') : t('docker.engineUnavailable') }}
-    div(class="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-[18px] py-4")
-      span(class="text-xs font-semibold text-muted-foreground") {{ t('docker.tabContainers') }}
-      span(class="text-lg font-bold")
-        | {{ containers.length }}
-        |
-        span(class="text-13 font-medium text-muted-foreground") · {{ t('docker.running', { n: runningCount }) }}
-    div(class="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-[18px] py-4")
-      span(class="text-xs font-semibold text-muted-foreground") {{ t('docker.tabImages') }}
-      span(class="text-lg font-bold")
-        | {{ images.length }}
-        |
-        span(class="text-13 font-medium text-muted-foreground") · {{ formatImageSize(totalImageSize) }}
+  section(:aria-label="t('docker.engineLabel')" class="grid grid-cols-[repeat(auto-fit,minmax(min(200px,100%),1fr))] gap-2.5")
+    StatTile(
+      :tone="connected ? 'ok' : 'warn'"
+      :label="t('docker.engine')"
+      :value="connected ? t('docker.engineActive') : t('docker.engineUnavailable')"
+      meta="docker.service"
+    )
+    StatTile(
+      :label="t('docker.tabContainers')"
+      :value="containers.length"
+      :meta="t('docker.running', { n: runningCount })"
+    )
+    StatTile(
+      :label="t('docker.tabImages')"
+      :value="images.length"
+      :meta="t('docker.onDisk', { size: formatImageSize(totalImageSize) })"
+    )
 
-  //- Toolbar
   div(class="flex flex-wrap items-center gap-2.5")
     SearchField(
       v-model="search"
-      class="min-h-10 flex-[1_1_300px] rounded-[9px] px-3"
+      class="flex-[1_1_280px]"
       :shortcut="false"
       :label="t('docker.filterLabel')"
       :placeholder="t('docker.filterPlaceholder')"
@@ -154,9 +158,9 @@ div(class="mx-auto flex w-full max-w-[1120px] flex-col gap-5 px-8 pt-2 pb-12")
 
   //- Containers
   template(v-if="activeTab === 'containers'")
-    div(v-if="filteredContainers.length === 0" class="rounded-lg border border-border bg-card px-[18px] py-6 text-center text-13 text-muted-foreground")
+    div(v-if="filteredContainers.length === 0" class="rounded-xl border border-border bg-card px-[18px] py-6 text-center text-13 text-muted-foreground")
       | {{ t('docker.noContainers') }}
-    section(v-else :aria-label="t('docker.tabContainers')" class="grid grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))] gap-3.5")
+    section(v-else :aria-label="t('docker.tabContainers')" class="grid grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))] gap-2.5")
       ContainerCard(
         v-for="container in filteredContainers"
         :key="container.id"
@@ -171,15 +175,19 @@ div(class="mx-auto flex w-full max-w-[1120px] flex-col gap-5 px-8 pt-2 pb-12")
 
   //- Images
   template(v-else)
-    div(v-if="filteredImages.length === 0" class="rounded-lg border border-border bg-card px-[18px] py-6 text-center text-13 text-muted-foreground")
+    div(v-if="filteredImages.length === 0" class="rounded-xl border border-border bg-card px-[18px] py-6 text-center text-13 text-muted-foreground")
       | {{ t('docker.noImages') }}
-    section(v-else :aria-label="t('docker.tabImages')" class="overflow-hidden rounded-lg border border-border bg-card [&>*+*]:border-t [&>*+*]:border-border")
+    section(v-else :aria-label="t('docker.tabImages')" class="flex flex-col gap-1.5 rounded-xl border border-border bg-card p-[18px]")
+      div(class="flex items-center px-1.5 pt-1 pb-2")
+        h2(class="flex-1 text-15 font-semibold") {{ t('docker.tabImages') }}
+        span(class="text-xs text-muted-foreground") {{ t('docker.shareOf', { size: formatImageSize(totalImageSize) }) }}
       ImageRow(
         v-for="image in filteredImages"
         :key="image.id"
         :image="image"
         :used-by="containersUsingImage(image, containers)"
         :pending="pendingIds.has(image.id)"
+        :total-size="totalImageSize"
         @delete="pendingConfirm = { kind: 'image', image }"
       )
 

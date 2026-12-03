@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Nebula Dock
+GenericName=System Monitor
+Comment=Monitor system resources, systemd services and Docker containers
+Icon=com.nebula.dock
+Exec=nebula-dock
+Terminal=false
+Categories=System;Monitor;GTK;
+Keywords=system;monitor;process;docker;container;service;systemd;
+StartupWMClass=nebula-dock

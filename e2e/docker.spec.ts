@@ -3,7 +3,7 @@ import { resetBrowserState } from './helpers'
 
 test.beforeEach(async ({ page }) => {
   await resetBrowserState(page)
-  await page.goto('/#/docker')
+  await page.goto('/#/containers')
 })
 
 test('shows the Docker unavailable state', async ({ page }) => {

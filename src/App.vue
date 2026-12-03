@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import AppLayout from '@/components/layout/AppLayout.vue'
+import AppShell from '@/components/layout/AppShell.vue'
 </script>
 
 <template lang="pug">
-  AppLayout
+  AppShell
 </template>

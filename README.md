@@ -5,8 +5,9 @@ usage, running processes and systemd services, and manages Docker containers
 and images. An alert center watches the system in the background and reports
 problems such as failed services or resource pressure.
 
-The interface follows GNOME and libadwaita conventions ("Graphite Adwaita"
-design), so it feels at home on Fedora, Nobara and other GNOME desktops. The
+The interface uses the "Modern" design (floating panels, a dark backdrop and
+pill-shaped controls, see `DESIGN.md`) and feels at home on Fedora, Nobara and
+other GNOME desktops. The
 app is built with Vue 3 and runs as a native window through Tauri 2.
 
 ![Overview](docs/screenshots/overview.png)
@@ -32,6 +33,10 @@ app is built with Vue 3 and runs as a native window through Tauri 2.
   Alerts page always show the same count.
 - **Preferences**: English and Italian, five accent colors, text size, line
   spacing, interface font, reduced motion and high contrast.
+- **Global search**: Ctrl K searches processes, services and containers from
+  any page.
+- **Privacy & security**: a page under Preferences explains what Nebula
+  reads, what it stores and which actions change the system.
 - **Works offline**: fonts and assets ship with the app, and the content
   security policy blocks every external resource.
 
@@ -45,7 +50,9 @@ app is built with Vue 3 and runs as a native window through Tauri 2.
 | --- | --- |
 | ![Docker](docs/screenshots/docker.png) | ![Alerts](docs/screenshots/alerts.png) |
 
-![Preferences](docs/screenshots/preferences.png)
+| Preferences | Privacy & security |
+| --- | --- |
+| ![Preferences](docs/screenshots/preferences.png) | ![Privacy & security](docs/screenshots/privacy.png) |
 
 The screenshots were taken with sample data.
 
@@ -69,9 +76,11 @@ The screenshots were taken with sample data.
 | `src-tauri/` | Tauri shell: Rust backend, configuration, capabilities, icons |
 | `src-tauri/src/cmd.rs` | Native command execution used by the frontend |
 | `docs/screenshots/` | Screenshots used in this README |
+| `packaging/linux/` | freedesktop icons and `.desktop` entry for testing a local build |
 | `DESIGN.md` | Design guidelines for the user interface |
 | `MIGRATION.md` | Notes on the migration from Neutralinojs to Tauri 2 |
 | `CONTRIBUTING.md` | Contributor workflow and development standards |
+| `PRIVACY.md` | What the app reads, stores and changes, network use and disclaimer |
 
 ## Requirements
 
@@ -186,6 +195,13 @@ open a pull request for every change. Commits follow Conventional Commits and
 are checked by commitlint.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
+
+## Privacy
+
+Nebula Dock runs entirely on your computer: no telemetry, no account and no
+network connections of its own. See [PRIVACY.md](PRIVACY.md) for what it
+reads and stores, the actions that change your system, and the disclaimer.
+Nebula Dock is not affiliated with Docker, Inc.
 
 ## License
 

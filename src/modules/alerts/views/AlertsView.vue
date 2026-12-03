@@ -8,8 +8,9 @@ import { exportAlertLog } from '@/modules/alerts/composables/useAlertExport'
 import AlertList from '@/modules/alerts/components/AlertList.vue'
 import AlertDetail from '@/modules/alerts/components/AlertDetail.vue'
 import { useDaemonsStore } from '@/modules/daemons/store'
-import { FilterChips } from '@/components/shared'
-import type { FilterChip } from '@/components/shared/FilterChips.vue'
+import { FilterPills, SearchField, StatTile } from '@/components/shared'
+import type { FilterPill } from '@/components/shared/FilterPills.vue'
+import { ALERT_PRESETS } from '@/modules/alerts/utils/alertPresets'
 import { usePageHeader } from '@/composables/usePageHeader'
 import type { AlertEvent } from '@/types/alert'
 import { stateFilterOf, withStateFilter, type AlertStateFilter as StateFilter } from '@/modules/alerts/utils/stateFilter'
@@ -34,7 +35,7 @@ const resolvedCount = computed(() => events.value.filter((event) => event.state 
 
 const stateFilter = computed<StateFilter>(() => stateFilterOf(filters.value))
 
-const chips = computed<FilterChip<StateFilter>[]>(() => [
+const chips = computed<FilterPill<StateFilter>[]>(() => [
   { value: 'all', label: t('alerts.filterAll'), count: events.value.length },
   { value: 'triggered', label: t('alerts.stateTriggered'), count: activeAlertCount.value },
   { value: 'acknowledged', label: t('alerts.stateAcknowledged'), count: acknowledgedCount.value },
@@ -62,8 +63,22 @@ function restartUnit(event: AlertEvent) {
   void daemonsStore.restart(event.resourceKey)
 }
 
+// Filtro testuale della toolbar: solo presentazione, sopra i filtri dello store.
+const search = ref('')
+
+function eventText(event: AlertEvent): string {
+  const preset = ALERT_PRESETS.find((item) => item.key === event.presetKey)
+  const title = preset ? t(`alerts.messages.${preset.messageKey}`) : ''
+  return `${title} ${event.resourceKey} ${event.category}`.toLowerCase()
+}
+
+const visibleEvents = computed(() => {
+  const q = search.value.trim().toLowerCase()
+  return q ? filteredEvents.value.filter((event) => eventText(event).includes(q)) : filteredEvents.value
+})
+
 // Selezione automatica del primo evento visibile (master-detail).
-watch(filteredEvents, (list) => {
+watch(visibleEvents, (list) => {
   if (!list.some((event) => event.id === selectedId.value)) selectedId.value = list[0]?.id ?? null
 }, { immediate: true })
 
@@ -71,6 +86,7 @@ function syncHeader() {
   setHeader({
     title: t('alerts.title'),
     subtitle: t('alerts.subtitle', { active: activeAlertCount.value, total: events.value.length }),
+    live: true,
     toolsComponent: null,
     onRefresh: () => monitor.pollNow(),
     refreshLoading: monitorLoading.value,
@@ -83,35 +99,37 @@ watch([activeAlertCount, events, monitorLoading], syncHeader)
 </script>
 
 <template lang="pug">
-div(class="mx-auto flex w-full max-w-[1240px] flex-col gap-5 px-8 pt-2 pb-12")
-  section(:aria-label="t('alerts.summaryLabel')" class="grid grid-cols-[repeat(auto-fit,minmax(min(200px,100%),1fr))] gap-3")
-    div(class="flex flex-col gap-1 rounded-lg border border-[#ff7b63]/20 bg-destructive-surface px-[18px] py-4")
-      span(class="text-xs font-semibold text-[#ffb3ad]") {{ t('alerts.active') }}
-      span(class="text-stat leading-tight font-extrabold") {{ activeAlertCount }}
-    div(class="flex flex-col gap-1 rounded-lg border border-border bg-card px-[18px] py-4")
-      span(class="text-xs font-semibold text-muted-foreground") {{ t('alerts.acknowledged') }}
-      span(class="text-stat leading-tight font-extrabold") {{ acknowledgedCount }}
-    div(class="flex flex-col gap-1 rounded-lg border border-border bg-card px-[18px] py-4")
-      span(class="text-xs font-semibold text-muted-foreground") {{ t('alerts.resolved') }}
-      span(class="text-stat leading-tight font-extrabold") {{ resolvedCount }}
-    div(
-      class="flex flex-col gap-1 rounded-lg border px-[18px] py-4"
-      :class="degradedSources.length ? 'border-warning/20 bg-warning-surface' : 'border-border bg-card'"
+//- Alerts "Modern" (design/nebula-handoff/source/Alerts.dc.html)
+div(class="flex flex-col gap-2.5 pb-2.5")
+  section(:aria-label="t('alerts.summaryLabel')" class="grid grid-cols-[repeat(auto-fit,minmax(min(200px,100%),1fr))] gap-2.5")
+    StatTile(:tone="activeAlertCount > 0 ? 'bad' : 'default'" :label="t('alerts.active')" :value="activeAlertCount")
+    StatTile(:label="t('alerts.acknowledged')" :value="acknowledgedCount")
+    StatTile(:label="t('alerts.resolved')" :value="resolvedCount")
+    StatTile(
+      :tone="degradedSources.length ? 'warn' : 'default'"
+      :label="t('alerts.degradedSource', degradedSources.length)"
+      :value="degradedSources.length"
+      :meta="degradedSources.length ? degradedSources.map((source) => source.source).join(', ') : t('alerts.none')"
     )
-      span(class="text-xs font-semibold" :class="degradedSources.length ? 'text-warning-text' : 'text-muted-foreground'") {{ t('alerts.degradedSource', degradedSources.length) }}
-      span(class="mt-1.5 truncate font-mono text-xl font-bold")
-        | {{ degradedSources.length ? degradedSources.map((source) => source.source).join(', ') : t('alerts.none') }}
 
-  FilterChips(
-    :items="chips"
-    :model-value="stateFilter"
-    :label="t('alerts.filterLabel')"
-    @update:model-value="setStateFilter"
-  )
+  div(class="flex flex-wrap items-center gap-2.5")
+    SearchField(
+      v-model="search"
+      class="flex-[1_1_280px]"
+      :shortcut="false"
+      :label="t('alerts.filterText')"
+      :placeholder="t('alerts.filterText')"
+    )
+    FilterPills(
+      :items="chips"
+      :model-value="stateFilter"
+      :label="t('alerts.filterLabel')"
+      @update:model-value="setStateFilter"
+    )
 
-  div(class="flex flex-wrap items-start gap-3.5")
+  div(class="flex flex-wrap items-start gap-2.5")
     AlertList(
-      :events="filteredEvents"
+      :events="visibleEvents"
       :loading="initialLoading || monitorLoading"
       :selected-id="selectedId"
       :error="monitorError"

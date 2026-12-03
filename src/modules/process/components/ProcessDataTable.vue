@@ -49,7 +49,7 @@ Table(class="text-13 [&_td]:font-mono")
         v-for="header in headerGroup.headers"
         :key="header.id"
         :aria-sort="ariaSort(header.column.id)"
-        class="sticky top-0 z-10 h-auto border-b border-white/8 bg-card px-3 py-2.5 text-xs font-semibold whitespace-nowrap text-muted-foreground last:w-full"
+        class="h-auto border-b border-border bg-transparent px-3.5 py-3 text-xs font-medium whitespace-nowrap text-muted-foreground last:w-full"
       )
         FlexRender(v-if="!header.isPlaceholder" :header="header")
 
@@ -61,7 +61,7 @@ Table(class="text-13 [&_td]:font-mono")
       role="row"
       :aria-selected="selectedPid === row.original.pid"
       class="cursor-pointer border-b-0 outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
-      :class="[selectedPid === row.original.pid ? 'bg-primary/25 hover:bg-primary/25' : 'hover:bg-white/3', pendingPids.has(row.original.pid) ? 'opacity-50' : '']"
+      :class="[selectedPid === row.original.pid ? 'bg-primary/15 hover:bg-primary/15' : 'hover:bg-white/2', pendingPids.has(row.original.pid) ? 'opacity-50' : '']"
       @click="emit('select', row.original.pid)"
       @keydown.enter="emit('select', row.original.pid)"
       @keydown.space.prevent="emit('select', row.original.pid)"
@@ -69,7 +69,7 @@ Table(class="text-13 [&_td]:font-mono")
       TableCell(
         v-for="cell in row.getAllCells()"
         :key="cell.id"
-        class="border-b border-white/4 px-3 py-[9px] whitespace-nowrap"
+        class="border-0 px-3.5 py-2.5 whitespace-nowrap"
       )
         FlexRender(:cell="cell")
 

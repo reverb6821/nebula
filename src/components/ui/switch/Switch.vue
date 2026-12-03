@@ -24,7 +24,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
     data-slot="switch"
     v-bind="forwarded"
     :class="cn(
-      'peer data-[state=checked]:bg-primary data-[state=unchecked]:bg-white/15 focus-visible:ring-ring/50 inline-flex h-[26px] w-11 shrink-0 items-center rounded-full border-0 p-[3px] transition-colors duration-150 outline-none focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50',
+      'peer data-[state=checked]:bg-primary data-[state=unchecked]:bg-white/12 focus-visible:ring-ring/50 inline-flex h-[26px] w-11 shrink-0 items-center rounded-full border-0 p-[3px] transition-colors duration-150 outline-none focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50',
       props.class,
     )"
   >

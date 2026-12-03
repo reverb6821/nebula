@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
-import { MeterBar } from '@/components/shared'
+import { CoreBars } from '@/components/shared'
+import { formatBytesDecimal } from '@/modules/dashboard/utils/format'
 import { createSystemMetersSampler } from '../composables/useSystemMeters'
 import type { SystemMeters } from '../composables/useSystemMeters'
 
-defineProps<{ tasksTotal: number; tasksRunning: number }>()
-
+// Card "Load" di Processes (source/Processes.dc.html): colonnine per core
+// a sinistra, Memory e Swap con barre a pillola a destra.
 const { t } = useI18n()
 
 const meters = ref<SystemMeters | null>(null)
@@ -23,52 +24,36 @@ const { pause, resume } = useIntervalFn(tick, 1000, { immediate: false })
 onMounted(() => { tick(); resume() })
 onUnmounted(pause)
 
-function formatCompact(bytes: number): string {
-  const units = ['K', 'M', 'G', 'T']
-  let v = bytes / 1024
-  let i = 0
-  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++ }
-  return `${v.toFixed(v < 10 ? 2 : 1)}${units[i]}`
-}
-
-function formatUptime(seconds: number): string {
-  const h = Math.floor(seconds / 3600)
-  const m = Math.floor((seconds % 3600) / 60)
-  const s = Math.floor(seconds % 60)
-  return [h, m, s].map((n) => String(n).padStart(2, '0')).join(':')
-}
-
-// Arancio sopra il 15%, come nel design (source/Processes.dc.html).
-function coreColor(percent: number): string {
-  return percent > 15 ? 'bg-caution' : 'bg-primary-text'
-}
+// Core con id 0-based (cpu0, cpu1...), come quelli della Overview.
+const cores = computed(() => meters.value?.cores ?? [])
 
 function pct(used: number, total: number): number {
-  return total > 0 ? (used / total) * 100 : 0
+  return total > 0 ? Math.min(100, (used / total) * 100) : 0
 }
+
+const memPct = computed(() => pct(meters.value?.memUsedBytes ?? 0, meters.value?.memTotalBytes ?? 0))
+const swapPct = computed(() => pct(meters.value?.swapUsedBytes ?? 0, meters.value?.swapTotalBytes ?? 0))
 </script>
 
 <template lang="pug">
 section(
   :aria-label="t('processes.systemLoad')"
-  class="flex flex-wrap gap-x-9 gap-y-5 rounded-lg border border-border bg-card px-5 py-[18px]"
+  class="flex flex-wrap items-end gap-7 rounded-xl border border-border bg-card px-6 py-5"
 )
-  div(class="grid min-w-0 flex-[3_1_520px] grid-cols-[repeat(auto-fill,minmax(min(150px,100%),1fr))] gap-x-5 gap-y-2.5")
-    div(v-for="core in meters?.cores ?? []" :key="core.id" class="flex items-center gap-2 font-mono text-xs")
-      span(class="w-[18px] text-right text-muted-foreground") {{ core.id }}
-      MeterBar(:value="core.percent" :height="10" :radius="3" class="flex-1" :bar-class="coreColor(core.percent)" :label="t('processes.coreLabel', { n: core.id })")
-      span(class="w-11 text-right") {{ core.percent.toFixed(1) }}%
-  div(class="flex min-w-0 flex-[1_1_280px] flex-col gap-3")
-    div(class="flex items-center gap-2.5 font-mono text-xs")
-      span(class="w-[38px] text-muted-foreground") Mem
-      MeterBar(:value="pct(meters?.memUsedBytes ?? 0, meters?.memTotalBytes ?? 0)" :height="10" :radius="3" class="flex-1" bar-class="bg-success" label="Mem")
-      span {{ formatCompact(meters?.memUsedBytes ?? 0) }}/{{ formatCompact(meters?.memTotalBytes ?? 0) }}
-    div(class="flex items-center gap-2.5 font-mono text-xs")
-      span(class="w-[38px] text-muted-foreground") Swap
-      MeterBar(:value="pct(meters?.swapUsedBytes ?? 0, meters?.swapTotalBytes ?? 0)" :height="10" :radius="3" class="flex-1" bar-class="bg-caution" label="Swap")
-      span {{ formatCompact(meters?.swapUsedBytes ?? 0) }}/{{ formatCompact(meters?.swapTotalBytes ?? 0) }}
-    div(class="mt-1 flex flex-wrap gap-2")
-      span(class="rounded-[7px] bg-white/5 px-2.5 py-1.5 font-mono text-xs") {{ t('processes.tasks', { total: tasksTotal, running: tasksRunning }) }}
-      span(class="rounded-[7px] bg-white/5 px-2.5 py-1.5 font-mono text-xs") load {{ meters?.loadAvg.map((n) => n.toFixed(2)).join(' ') ?? '- - -' }}
-      span(class="rounded-[7px] bg-white/5 px-2.5 py-1.5 font-mono text-xs") up {{ formatUptime(meters?.uptimeSeconds ?? 0) }}
+  div(class="flex min-w-0 flex-[3_1_480px] flex-col gap-2.5")
+    span(class="text-13 font-medium text-muted-foreground") {{ t('processes.cores') }}
+    CoreBars(:cores="cores" :height="52")
+  div(class="flex min-w-0 flex-[1_1_260px] flex-col gap-3.5")
+    div(class="flex flex-col gap-1.5")
+      div(class="flex justify-between")
+        span(class="text-subtle-foreground") {{ t('processes.memory') }}
+        span(class="font-mono text-13") {{ formatBytesDecimal(meters?.memUsedBytes ?? 0) }} / {{ formatBytesDecimal(meters?.memTotalBytes ?? 0) }}
+      div(class="h-2 rounded-full bg-white/6" role="meter" :aria-label="t('processes.memory')" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(memPct)")
+        div(class="h-full rounded-full bg-memory" :style="{ width: `${memPct}%` }")
+    div(class="flex flex-col gap-1.5")
+      div(class="flex justify-between")
+        span(class="text-subtle-foreground") {{ t('processes.swap') }}
+        span(class="font-mono text-13") {{ formatBytesDecimal(meters?.swapUsedBytes ?? 0) }} / {{ formatBytesDecimal(meters?.swapTotalBytes ?? 0) }}
+      div(class="h-2 rounded-full bg-white/6" role="meter" :aria-label="t('processes.swap')" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(swapPct)")
+        div(class="h-full rounded-full bg-caution" :style="{ width: `${swapPct}%` }")
 </template>

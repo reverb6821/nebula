@@ -3,7 +3,6 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown } from '@lucide/vue'
-import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import {
   DropdownMenu,
@@ -11,8 +10,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { ConfirmDialog, FilterChips, SearchField, SharedAlert } from '@/components/shared'
-import type { FilterChip } from '@/components/shared/FilterChips.vue'
+import { ConfirmDialog, FilterPills, FloatingActionBar, SearchField, SharedAlert } from '@/components/shared'
+import type { FilterPill } from '@/components/shared/FilterPills.vue'
 import { usePageHeader } from '@/composables/usePageHeader'
 import type { ProcessStatus } from '@/types/process'
 import { useProcessesStore } from '../store'
@@ -40,6 +39,7 @@ function syncHeader() {
   setHeader({
     title: t('processes.title'),
     subtitle: subtitle.value,
+    live: autoRefresh.value,
     toolsComponent: null,
     onRefresh: () => store.fetch(),
     refreshLoading: loading.value,
@@ -50,7 +50,7 @@ onMounted(() => {
   syncHeader()
   void store.fetch()
 })
-watch([subtitle, loading], syncHeader)
+watch([subtitle, loading, autoRefresh], syncHeader)
 onUnmounted(clearHeader)
 
 // ─── Filtri ─────────────────────────────────────────────────────────────────
@@ -59,7 +59,7 @@ function countStatus(status: ProcessStatus) {
   return processes.value.filter((p) => p.status === status).length
 }
 
-const chips = computed<FilterChip<ProcessFilter>[]>(() => [
+const chips = computed<FilterPill<ProcessFilter>[]>(() => [
   { value: 'all', label: t('processes.filterAll'), count: stats.value.total },
   { value: 'R', label: t('processes.filterRunning'), count: stats.value.running },
   { value: 'S', label: t('processes.filterSleeping'), count: countStatus('S') },
@@ -126,32 +126,33 @@ async function changePriority(delta: number) {
 </script>
 
 <template lang="pug">
-div(class="mx-auto flex w-full max-w-[1320px] flex-col gap-[18px] px-8 pt-2 pb-10")
-  ProcessMeters(:tasks-total="stats.total" :tasks-running="stats.running")
+//- Processes "Modern" (design/nebula-handoff/source/Processes.dc.html)
+div(class="flex flex-col gap-2.5 pb-2.5")
+  ProcessMeters
 
   div(class="flex flex-wrap items-center gap-2.5")
     SearchField(
       v-model="search"
-      class="min-h-10 flex-[1_1_320px] rounded-[9px] px-3"
+      class="flex-[1_1_280px]"
       :label="t('processes.searchLabel')"
-      :placeholder="t('processes.searchPlaceholder')"
+      :placeholder="t('processes.filterPlaceholder')"
     )
-    FilterChips(
+    FilterPills(
       :items="chips"
       :model-value="activeFilter"
       :label="t('processes.filterLabel')"
       @update:model-value="setFilter"
     )
-    label(class="ml-auto flex min-h-10 items-center gap-2 text-13 text-group-foreground")
+    label(class="flex min-h-10 items-center gap-2.5 text-xs text-muted-foreground")
       | {{ t('processes.liveUpdates') }}
       Switch(v-model="autoRefresh" :aria-label="t('processes.liveUpdates')")
 
   SharedAlert(v-if="error" variant="destructive" :title="t('common.error')" :description="error")
 
-  section(:aria-label="t('processes.listLabel')" class="overflow-hidden rounded-lg border border-border bg-card")
-    div(v-if="loading && processes.length === 0" aria-hidden="true")
-      div(v-for="i in 12" :key="i" class="h-10 animate-pulse border-b border-white/4")
-    div(v-else class="max-h-[calc(100svh-360px)] min-h-60 overflow-auto")
+  section(:aria-label="t('processes.listLabel')" class="flex flex-col overflow-hidden rounded-xl border border-border bg-card")
+    div(v-if="loading && processes.length === 0" class="flex flex-col gap-1 p-3.5" aria-hidden="true")
+      div(v-for="i in 12" :key="i" class="h-9 animate-pulse rounded-md bg-white/2")
+    div(v-else class="overflow-x-auto")
       ProcessDataTable(
         :columns="columns"
         :data="paginated"
@@ -161,7 +162,6 @@ div(class="mx-auto flex w-full max-w-[1320px] flex-col gap-[18px] px-8 pt-2 pb-1
         :sort-dir="sortDir"
         @select="store.select($event)"
       )
-
     ProcessPagination(
       v-if="filtered.length > 0"
       :page="page"
@@ -172,31 +172,35 @@ div(class="mx-auto flex w-full max-w-[1320px] flex-col gap-[18px] px-8 pt-2 pb-1
       @update:page-size="store.setPageSize($event)"
     )
 
-    //- Barra azioni sulla riga selezionata
-    div(class="flex flex-wrap items-center gap-2.5 border-t border-white/8 bg-muted px-4 py-3")
-      span(v-if="selected" class="flex min-w-[200px] flex-1 flex-wrap items-baseline gap-x-1.5 text-13 text-group-foreground")
-        span {{ t('processes.selected') }}
-        strong(class="text-white") {{ selected.name }}
-        span(class="font-mono text-muted-foreground") PID {{ selected.pid }}
-      span(v-else class="min-w-[200px] flex-1 text-13 text-muted-foreground") {{ t('processes.noSelection') }}
-      DropdownMenu
-        DropdownMenuTrigger(as-child)
-          Button(variant="secondary" :disabled="!selected || selectedPending")
-            | {{ t('processes.changePriority') }}
-            ChevronDown(class="size-4" aria-hidden="true")
-        DropdownMenuContent(align="end")
-          DropdownMenuItem(@select="changePriority(-1)") {{ t('processes.raisePriority', { ni: (selected?.ni ?? 0) - 1 }) }}
-          DropdownMenuItem(@select="changePriority(1)") {{ t('processes.lowerPriority', { ni: (selected?.ni ?? 0) + 1 }) }}
-      Button(
-        variant="secondary"
-        :disabled="!selected || selectedPending"
-        @click="confirmKind = 'kill'"
-      ) {{ t('processes.killProcess') }}
-      Button(
-        variant="destructive"
-        :disabled="!selected || selectedPending"
-        @click="confirmKind = 'terminate'"
-      ) {{ t('processes.endProcess') }}
+  //- Barra azioni flottante sulla riga selezionata
+  FloatingActionBar(v-if="selected" :label="t('processes.actionsLabel')")
+    span(class="mr-1.5 text-13 text-subtle-foreground")
+      strong(class="mr-1.5 text-white") {{ selected.name }}
+      span(class="font-mono text-muted-foreground") PID {{ selected.pid }}
+    DropdownMenu
+      DropdownMenuTrigger(as-child)
+        button(
+          type="button"
+          class="inline-flex min-h-9 items-center gap-2 rounded-full bg-secondary px-4 text-sm font-semibold hover:bg-white/12 disabled:opacity-50"
+          :disabled="selectedPending"
+        )
+          | {{ t('processes.priority') }}
+          ChevronDown(class="size-4" :stroke-width="1.5" aria-hidden="true")
+      DropdownMenuContent(align="center")
+        DropdownMenuItem(@select="changePriority(-1)") {{ t('processes.raisePriority', { ni: selected.ni - 1 }) }}
+        DropdownMenuItem(@select="changePriority(1)") {{ t('processes.lowerPriority', { ni: selected.ni + 1 }) }}
+    button(
+      type="button"
+      class="inline-flex min-h-9 items-center rounded-full bg-secondary px-4 text-sm font-semibold hover:bg-white/12 disabled:opacity-50"
+      :disabled="selectedPending"
+      @click="confirmKind = 'kill'"
+    ) {{ t('processes.killProcess') }}
+    button(
+      type="button"
+      class="inline-flex min-h-9 items-center rounded-full bg-destructive px-4 text-sm font-semibold text-destructive-foreground hover:bg-destructive/90 disabled:opacity-50"
+      :disabled="selectedPending"
+      @click="confirmKind = 'terminate'"
+    ) {{ t('processes.endProcess') }}
 
   ConfirmDialog(
     v-model:open="confirmOpen"

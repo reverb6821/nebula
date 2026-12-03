@@ -5,7 +5,7 @@ const tauri = vi.hoisted(() => ({
   isTauri: vi.fn<() => boolean>(),
   isPermissionGranted: vi.fn<() => Promise<boolean>>(),
   requestPermission: vi.fn<() => Promise<'granted' | 'denied' | 'default'>>(),
-  sendNotification: vi.fn<(options: { title: string; body?: string }) => void>(),
+  sendNotification: vi.fn<(options: { title: string; body?: string; icon?: string }) => void>(),
   documentDir: vi.fn<() => Promise<string>>(),
   join: vi.fn<(...paths: string[]) => Promise<string>>(),
   mkdir: vi.fn<(path: string, options?: { recursive?: boolean }) => Promise<void>>(),
@@ -53,42 +53,79 @@ beforeEach(() => {
   tauri.join.mockImplementation(async (...paths: string[]) => paths.join('/'))
 })
 
-describe('notifyTriggeredAlert', () => {
-  // Il permesso e' memorizzato a livello di modulo: modulo nuovo per ogni test.
-  async function loadNotify() {
+describe('notifyAlerts', () => {
+  // Permesso memorizzato a livello di modulo: moduli nuovi per ogni test,
+  // con un pinia attivo della stessa istanza caricata dal modulo.
+  async function load(prefs: Partial<{ notificationsEnabled: boolean; notificationLevel: 'all' | 'critical'; notifyResolved: boolean }> = {}) {
     vi.resetModules()
-    return (await import('@/modules/alerts/composables/useAlertNotifications')).notifyTriggeredAlert
+    const { createPinia, setActivePinia } = await import('pinia')
+    setActivePinia(createPinia())
+    const { useSettingsStore } = await import('@/modules/settings/store')
+    const settings = useSettingsStore()
+    // Lo store carica le preferenze salvate in modo asincrono: si attende
+    // la fine del caricamento prima di cambiarle.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    for (const [key, value] of Object.entries(prefs)) settings.set(key as keyof typeof prefs, value as never)
+    return await import('@/modules/alerts/composables/useAlertNotifications')
   }
 
+  const resolvedEvent: AlertEvent = { ...event, state: 'resolved', resolvedAt: 2_000 }
+
   it('does not call the native API in browser tests', async () => {
-    const notifyTriggeredAlert = await loadNotify()
-    await notifyTriggeredAlert(event)
+    const { notifyAlerts } = await load()
+    await notifyAlerts([event], [])
     expect(tauri.isPermissionGranted).not.toHaveBeenCalled()
     expect(tauri.sendNotification).not.toHaveBeenCalled()
   })
 
-  it('sends a native notification when permission is granted', async () => {
+  it('sends a readable, translated notification with the app icon', async () => {
     tauri.isTauri.mockReturnValue(true)
     tauri.isPermissionGranted.mockResolvedValue(true)
-    const notifyTriggeredAlert = await loadNotify()
+    const { notifyAlerts } = await load()
 
-    await notifyTriggeredAlert(event)
+    await notifyAlerts([event], [])
 
     expect(tauri.requestPermission).not.toHaveBeenCalled()
-    expect(tauri.sendNotification).toHaveBeenCalledWith({
-      title: 'CRITICAL alert: resources.cpu-high',
-      body: 'resources host triggered at 1000',
-    })
+    expect(tauri.sendNotification).toHaveBeenCalledTimes(1)
+    const [options] = tauri.sendNotification.mock.calls[0]!
+    expect(options.title).toBe('CPU usage has remained above 90%')
+    expect(options.body).toMatch(/^Critical · Resources · \d{1,2}[:.]\d{2}/)
+    expect(options).toMatchObject({ icon: 'nebula-dock' })
+  })
+
+  it('sends nothing when nothing triggered or when notifications are off', async () => {
+    tauri.isTauri.mockReturnValue(true)
+    tauri.isPermissionGranted.mockResolvedValue(true)
+    const { notifyAlerts } = await load({ notificationsEnabled: false })
+
+    await notifyAlerts([event], [resolvedEvent])
+    await notifyAlerts([], [])
+
+    expect(tauri.sendNotification).not.toHaveBeenCalled()
+    expect(tauri.isPermissionGranted).not.toHaveBeenCalled()
+  })
+
+  it('notifies resolved alerts only when enabled in the preferences', async () => {
+    tauri.isTauri.mockReturnValue(true)
+    tauri.isPermissionGranted.mockResolvedValue(true)
+    const off = await load()
+    await off.notifyAlerts([], [resolvedEvent])
+    expect(tauri.sendNotification).not.toHaveBeenCalled()
+
+    const on = await load({ notifyResolved: true })
+    await on.notifyAlerts([], [resolvedEvent])
+    expect(tauri.sendNotification).toHaveBeenCalledTimes(1)
+    expect(tauri.sendNotification.mock.calls[0]![0].title).toBe('Resolved: CPU usage has remained above 90%')
   })
 
   it('asks for permission once and skips the notification when denied', async () => {
     tauri.isTauri.mockReturnValue(true)
     tauri.isPermissionGranted.mockResolvedValue(false)
     tauri.requestPermission.mockResolvedValue('denied')
-    const notifyTriggeredAlert = await loadNotify()
+    const { notifyAlerts } = await load()
 
-    await notifyTriggeredAlert(event)
-    await notifyTriggeredAlert(event)
+    await notifyAlerts([event], [])
+    await notifyAlerts([event], [])
 
     expect(tauri.requestPermission).toHaveBeenCalledTimes(1)
     expect(tauri.sendNotification).not.toHaveBeenCalled()
@@ -97,9 +134,23 @@ describe('notifyTriggeredAlert', () => {
   it('surfaces permission failures', async () => {
     tauri.isTauri.mockReturnValue(true)
     tauri.isPermissionGranted.mockRejectedValue(new Error('permission denied'))
-    const notifyTriggeredAlert = await loadNotify()
+    const { notifyAlerts } = await load()
 
-    await expect(notifyTriggeredAlert(event)).rejects.toThrow('permission denied')
+    await expect(notifyAlerts([event], [])).rejects.toThrow('permission denied')
+  })
+
+  it('sends a test notification regardless of the alert preferences', async () => {
+    tauri.isTauri.mockReturnValue(true)
+    tauri.isPermissionGranted.mockResolvedValue(true)
+    const { sendTestNotification } = await load({ notificationsEnabled: false })
+
+    await sendTestNotification()
+
+    expect(tauri.sendNotification).toHaveBeenCalledWith({
+      title: 'Nebula notifications work',
+      body: 'Alerts will appear like this.',
+      icon: 'nebula-dock',
+    })
   })
 })
 

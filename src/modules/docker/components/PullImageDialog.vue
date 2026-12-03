@@ -1,10 +1,10 @@
 <script setup lang="ts">
+import { NebulaIcon } from '@/components/brand'
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Download, ArrowRight } from '@lucide/vue'
+import { ArrowRight } from '@lucide/vue'
 import { useDockerStore } from '../store'
 import { storeToRefs } from 'pinia'
-import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
   Dialog,
@@ -41,8 +41,11 @@ async function handlePull() {
 <template lang="pug">
   Dialog(v-model:open="open")
     DialogTrigger(as-child)
-      Button
-        Download(class="size-4" aria-hidden="true")
+      button(
+        type="button"
+        class="inline-flex min-h-10 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+      )
+        NebulaIcon(name="pull" :size="16")
         | {{ t('docker.pullImage') }}
 
     DialogContent(class="rounded-lg border-border bg-popover sm:max-w-md")

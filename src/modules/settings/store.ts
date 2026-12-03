@@ -7,24 +7,42 @@ const STORAGE_KEY = 'nebula_settings'
 export type FontSize   = 'sm' | 'base' | 'lg' | 'xl'
 export type FontFamily = 'system' | 'inter' | 'mono'
 export type LineHeight = 'normal' | 'relaxed' | 'loose'
-export type AccentColor = 'blue' | 'teal' | 'purple' | 'orange' | 'slate'
+export type AccentColor = 'lavender' | 'blue' | 'violet' | 'green' | 'orange'
 
-interface SettingsState {
+export const ACCENT_COLORS: readonly AccentColor[] = ['lavender', 'blue', 'violet', 'green', 'orange']
+
+// Notifiche desktop: 'all' = critici e warning, 'critical' = solo critici.
+export type NotificationLevel = 'all' | 'critical'
+export const NOTIFICATION_LEVELS: readonly NotificationLevel[] = ['all', 'critical']
+
+// Cadenza del monitor alert quando nessuna vista mostra gli alert (secondi).
+export type BackgroundCheckSeconds = 15 | 30 | 60
+export const BACKGROUND_CHECK_SECONDS: readonly BackgroundCheckSeconds[] = [15, 30, 60]
+
+export interface SettingsState {
   accent:        AccentColor
   fontSize:      FontSize
   fontFamily:    FontFamily
   lineHeight:    LineHeight
   reducedMotion: boolean
   highContrast:  boolean
+  notificationsEnabled:   boolean
+  notificationLevel:      NotificationLevel
+  notifyResolved:         boolean
+  backgroundCheckSeconds: BackgroundCheckSeconds
 }
 
 const defaults: SettingsState = {
-  accent:        'blue',
+  accent:        'lavender',
   fontSize:      'base',
   fontFamily:    'system',
   lineHeight:    'normal',
   reducedMotion: false,
   highContrast:  false,
+  notificationsEnabled:   true,
+  notificationLevel:      'all',
+  notifyResolved:         false,
+  backgroundCheckSeconds: 30,
 }
 
 const fontFamilyMap: Record<FontFamily, string> = {
@@ -59,6 +77,12 @@ async function load(): Promise<SettingsState> {
     const saved = { ...defaults, ...JSON.parse(raw) } as SettingsState
     // Valori non piu' supportati (es. il vecchio font 'dyslexic') tornano al default.
     if (!(saved.fontFamily in fontFamilyMap)) saved.fontFamily = defaults.fontFamily
+    // Accenti del tema precedente (teal, purple, slate): tornano a lavanda.
+    if (!ACCENT_COLORS.includes(saved.accent)) saved.accent = defaults.accent
+    if (typeof saved.notificationsEnabled !== 'boolean') saved.notificationsEnabled = defaults.notificationsEnabled
+    if (!NOTIFICATION_LEVELS.includes(saved.notificationLevel)) saved.notificationLevel = defaults.notificationLevel
+    if (typeof saved.notifyResolved !== 'boolean') saved.notifyResolved = defaults.notifyResolved
+    if (!BACKGROUND_CHECK_SECONDS.includes(saved.backgroundCheckSeconds)) saved.backgroundCheckSeconds = defaults.backgroundCheckSeconds
     return saved
   } catch {
     // StorageKeyNotFoundError: chiave non ancora scritta (prima esecuzione)
@@ -66,7 +90,10 @@ async function load(): Promise<SettingsState> {
   }
 }
 
-export function applyToDOM(state: SettingsState) {
+// Solo le preferenze che toccano il DOM (le notifiche non c'entrano).
+export type DisplaySettings = Pick<SettingsState, 'accent' | 'fontSize' | 'fontFamily' | 'lineHeight' | 'reducedMotion' | 'highContrast'>
+
+export function applyToDOM(state: DisplaySettings) {
   const root = document.documentElement
   // Imposta le CSS variables — main.css le usa con !important
   root.style.setProperty('--app-font-family', fontFamilyMap[state.fontFamily])
@@ -74,9 +101,9 @@ export function applyToDOM(state: SettingsState) {
   root.style.setProperty('--app-line-height', lineHeightMap[state.lineHeight])
   root.classList.toggle('reduce-motion', state.reducedMotion)
   root.classList.toggle('high-contrast', state.highContrast)
-  // Accento: il blu GNOME e' il default di main.css, gli altri si
-  // attivano con [data-accent] (vedi design/nebula-handoff/theme.css).
-  if (state.accent && state.accent !== 'blue') root.dataset.accent = state.accent
+  // Accento: lavanda e' il default di main.css, gli altri si attivano
+  // con [data-accent] (vedi design/nebula-handoff/theme.css).
+  if (state.accent && state.accent !== 'lavender') root.dataset.accent = state.accent
   else delete root.dataset.accent
 }
 

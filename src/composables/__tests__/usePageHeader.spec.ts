@@ -22,6 +22,26 @@ describe('usePageHeader', () => {
     expect(header.toolsProps).toEqual({})
     expect(header.onRefresh).toBe(onRefresh)
     expect(header.refreshLoading).toBe(true)
+    expect(header.live).toBe(false)
+    expect(header.back).toBeNull()
+  })
+
+  it('keeps live and back link, then clears them', () => {
+    setActivePinia(createPinia())
+    const header = usePageHeader()
+    header.setHeader({
+      title: 'Privacy',
+      toolsComponent: null,
+      live: true,
+      back: { to: '/preferences', label: 'Preferences' },
+    })
+
+    expect(header.live).toBe(true)
+    expect(header.back).toEqual({ to: '/preferences', label: 'Preferences' })
+
+    header.clearHeader()
+    expect(header.live).toBe(false)
+    expect(header.back).toBeNull()
   })
 
   it('clears the header to its initial state', () => {

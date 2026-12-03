@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAlertsStore } from '@/modules/alerts/store'
-import { useAlertMonitor } from '@/modules/alerts/composables/useAlertMonitor'
+import { useAlertMonitor, useAlertMonitorBackground } from '@/modules/alerts/composables/useAlertMonitor'
+import { useSettingsStore } from '@/modules/settings/store'
+import type { AlertEvent } from '@/types/alert'
 import type { Daemon } from '@/types/daemon'
 import type { Process } from '@/types/process'
 import type { FsEntry, ResourcesSnapshot, SensorsSnapshot } from '@/types/resources'
@@ -13,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   collectDaemonsNow: vi.fn<() => Promise<Daemon[]>>(),
   syncDaemons: vi.fn<(list: Daemon[]) => void>(),
   listFilesystems: vi.fn<() => Promise<FsEntry[]>>(),
-  notifyTriggeredAlert: vi.fn<() => Promise<void>>(),
+  notifyAlerts: vi.fn<(triggered: AlertEvent[], resolved: AlertEvent[]) => Promise<void>>(),
 }))
 
 const collectResourcesNow = mocks.collectResourcesNow
@@ -21,14 +23,19 @@ const collectSensorsNow = mocks.collectSensorsNow
 const collectProcessesNow = mocks.collectProcessesNow
 const collectDaemonsNow = mocks.collectDaemonsNow
 const listFilesystems = mocks.listFilesystems
-const notifyTriggeredAlert = mocks.notifyTriggeredAlert
+const notifyAlerts = mocks.notifyAlerts
+
+// Chiamate in cui e' scattato almeno un avviso (una per controllo).
+function triggeredCalls() {
+  return notifyAlerts.mock.calls.filter(([triggered]) => triggered.length > 0)
+}
 
 
 vi.mock('@/modules/dashboard/store', () => ({ useResourcesStore: () => ({ collectResourcesNow: mocks.collectResourcesNow, collectSensorsNow: mocks.collectSensorsNow }) }))
 vi.mock('@/modules/process/store', () => ({ useProcessesStore: () => ({ collectNow: mocks.collectProcessesNow }) }))
 vi.mock('@/modules/daemons/store', () => ({ useDaemonsStore: () => ({ collectNow: mocks.collectDaemonsNow, syncDaemons: mocks.syncDaemons }) }))
 vi.mock('@/modules/dashboard/composables/useFileSystemApi', () => ({ listFilesystems: mocks.listFilesystems }))
-vi.mock('@/modules/alerts/composables/useAlertNotifications', () => ({ notifyTriggeredAlert: mocks.notifyTriggeredAlert }))
+vi.mock('@/modules/alerts/composables/useAlertNotifications', () => ({ notifyAlerts: mocks.notifyAlerts }))
 
 const resources: ResourcesSnapshot = {
   cpuOverallPercent: 95, cpuCores: [], memTotalBytes: 100, memUsedBytes: 50,
@@ -89,7 +96,33 @@ describe('useAlertMonitor', () => {
     vi.setSystemTime(31_000)
     await monitor.pollNow()
 
-    expect(notifyTriggeredAlert).toHaveBeenCalledTimes(1)
+    expect(triggeredCalls()).toHaveLength(1)
+    expect(triggeredCalls()[0]![0].map((event) => event.presetKey)).toEqual(['resources.cpu-high'])
+  })
+
+  it('groups the alerts triggered in the same check into one call', async () => {
+    collectResourcesNow.mockResolvedValue({ ...resources, memUsedPercent: 95 })
+    const monitor = useAlertMonitor()
+    await monitor.pollNow()
+    vi.setSystemTime(31_000)
+    await monitor.pollNow()
+
+    expect(triggeredCalls()).toHaveLength(1)
+    expect(triggeredCalls()[0]![0].map((event) => event.presetKey).sort()).toEqual(['resources.cpu-high', 'resources.memory-high'])
+  })
+
+  it('passes resolved alerts once the value goes back to normal', async () => {
+    const monitor = useAlertMonitor()
+    await monitor.pollNow()
+    vi.setSystemTime(31_000)
+    await monitor.pollNow()
+    collectResourcesNow.mockResolvedValue({ ...resources, cpuOverallPercent: 10 })
+    vi.setSystemTime(36_000)
+    await monitor.pollNow()
+
+    const resolvedCalls = notifyAlerts.mock.calls.filter(([, resolved]) => resolved.length > 0)
+    expect(resolvedCalls).toHaveLength(1)
+    expect(resolvedCalls[0]![1][0]!.state).toBe('resolved')
   })
 
   it('preserves an active alert across monitor remounts without notifying again', async () => {
@@ -107,7 +140,7 @@ describe('useAlertMonitor', () => {
 
     const alertsStore = useAlertsStore()
     expect(alertsStore.events.find((event) => event.presetKey === 'resources.cpu-high')?.state).toBe('triggered')
-    expect(notifyTriggeredAlert).toHaveBeenCalledTimes(1)
+    expect(triggeredCalls()).toHaveLength(1)
   })
 
   it('stops the interval and ignores an in-flight poll result', async () => {
@@ -162,6 +195,27 @@ describe('useAlertMonitor', () => {
 
     monitor.setPollInterval(5_000)
     await vi.advanceTimersByTimeAsync(5_000)
+    expect(collectResourcesNow).toHaveBeenCalledTimes(2)
+    monitor.stop()
+  })
+
+  it('checks in background at the cadence chosen in the preferences', async () => {
+    const settings = useSettingsStore()
+    await vi.advanceTimersByTimeAsync(0) // caricamento delle preferenze salvate
+    const monitor = useAlertMonitorBackground()
+    monitor.start()
+    await vi.advanceTimersByTimeAsync(0)
+    collectResourcesNow.mockClear()
+
+    // Default 30 s
+    await vi.advanceTimersByTimeAsync(29_000)
+    expect(collectResourcesNow).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(collectResourcesNow).toHaveBeenCalledTimes(1)
+
+    // La preferenza a 15 s si applica subito
+    settings.set('backgroundCheckSeconds', 15)
+    await vi.advanceTimersByTimeAsync(15_000)
     expect(collectResourcesNow).toHaveBeenCalledTimes(2)
     monitor.stop()
   })

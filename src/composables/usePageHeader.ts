@@ -1,12 +1,24 @@
 import { defineStore } from 'pinia'
 import { shallowRef, ref, type Component } from 'vue'
 
+export interface HeaderBackLink {
+  to: string
+  label: string
+}
+
 interface HeaderState {
   title: string
   subtitle?: string
+  // Pallino verde "live" prima del sottotitolo (pagine con dati in tempo reale)
+  live?: boolean
+  // Pulsante a pillola "<- Preferences" prima del titolo (pagine figlie)
+  back?: HeaderBackLink | null
+  // Ricerca globale e Refresh nell'header (false sulle pagine statiche, es. Privacy)
+  search?: boolean
+  // Azioni della pagina, prima della ricerca globale
   toolsComponent: Component | null
   toolsProps?: Record<string, unknown>
-  // Sostituisce il titolo centrato (es. Tabs Containers / Images in Docker)
+  // Accanto al titolo (es. Tabs Containers / Images)
   titleComponent?: Component | null
   titleProps?: Record<string, unknown>
   onRefresh?: (() => void) | null
@@ -16,6 +28,9 @@ interface HeaderState {
 export const usePageHeader = defineStore('pageHeader', () => {
   const title          = ref('Nebula')
   const subtitle       = ref<string | undefined>(undefined)
+  const live           = ref(false)
+  const back           = ref<HeaderBackLink | null>(null)
+  const search         = ref(true)
   const toolsComponent = shallowRef<Component | null>(null)
   const toolsProps     = ref<Record<string, unknown>>({})
   const titleComponent = shallowRef<Component | null>(null)
@@ -26,6 +41,9 @@ export const usePageHeader = defineStore('pageHeader', () => {
   function setHeader(state: HeaderState) {
     title.value          = state.title
     subtitle.value       = state.subtitle
+    live.value           = state.live ?? false
+    back.value           = state.back ?? null
+    search.value         = state.search ?? true
     toolsComponent.value = state.toolsComponent
     toolsProps.value     = state.toolsProps ?? {}
     titleComponent.value = state.titleComponent ?? null
@@ -37,6 +55,9 @@ export const usePageHeader = defineStore('pageHeader', () => {
   function clearHeader() {
     title.value          = 'Nebula'
     subtitle.value       = undefined
+    live.value           = false
+    back.value           = null
+    search.value         = true
     toolsComponent.value = null
     toolsProps.value     = {}
     titleComponent.value = null
@@ -46,7 +67,7 @@ export const usePageHeader = defineStore('pageHeader', () => {
   }
 
   return {
-    title, subtitle, toolsComponent, toolsProps, titleComponent, titleProps,
+    title, subtitle, live, back, search, toolsComponent, toolsProps, titleComponent, titleProps,
     onRefresh, refreshLoading,
     setHeader, clearHeader,
   }

@@ -51,11 +51,11 @@ function mountComponent() {
         SelectContent: PassthroughStub,
         SelectItem: PassthroughStub,
         SelectValue: PassthroughStub,
-        SettingsSection: PassthroughStub,
-        // Il default slot di SettingsRow è scoped (:label-id): lo stub
+        PrefGroup: PassthroughStub,
+        // Il default slot di PrefRow è scoped (:label-id): lo stub
         // deve forwardarlo, altrimenti il contenuto con <Select> dentro
         // non verrebbe mai renderizzato.
-        SettingsRow: { template: '<div><slot :label-id="\'test-label\'" /></div>' },
+        PrefRow: { template: '<div><slot :label-id="\'test-label\'" /></div>' },
       },
     },
   })

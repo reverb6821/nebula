@@ -72,19 +72,21 @@ describe('createProcessColumns', () => {
     })
   })
 
-  describe('colore CPU% in base alle soglie', () => {
+  describe('barra CPU% in base alle soglie', () => {
     it.each([
-      [0, 'text-foreground'],
-      [14.9, 'text-foreground'],
-      [15, 'text-caution'],
-      [49.9, 'text-caution'],
-      [50, 'text-caution'],
-      [99, 'text-caution'],
-    ])('%s%% → %s', (percent, expectedClass) => {
+      [0, 'bg-primary-text', '0%'],
+      [14.9, 'bg-primary-text', '14.9%'],
+      [15, 'bg-caution', '15%'],
+      [99, 'bg-caution', '99%'],
+      [250, 'bg-caution', '100%'],
+    ])('%s%% → %s, larghezza %s', (percent, expectedClass, width) => {
       const columns = createProcessColumns('cpuPercent', 'desc', onSort)
       const col = getColumn(columns, 'cpuPercent')
       const wrapper = renderVNode(col.cell({ row: { original: makeProcess({ cpuPercent: percent }) } }))
-      expect(wrapper.classes()).toContain(expectedClass)
+      const bar = wrapper.find('span[aria-hidden="true"] > span')
+      expect(bar.classes()).toContain(expectedClass)
+      expect(bar.attributes('style')).toContain(`width: ${width}`)
+      expect(wrapper.text()).toContain(percent.toFixed(1))
     })
   })
 

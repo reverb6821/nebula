@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('renders the preference groups', async ({ page }) => {
-  for (const group of ['Language', 'Appearance', 'Font', 'Accessibility', 'About']) {
+  for (const group of ['Appearance', 'Font', 'Language', 'Accessibility', 'Notifications', 'About']) {
     await expect(page.getByRole('heading', { name: group, exact: true })).toBeVisible()
   }
   await expect(page.getByRole('combobox', { name: 'Interface language' })).toBeVisible()
@@ -25,7 +25,7 @@ test('applies the accent color to the document', async ({ page }) => {
   await page.getByRole('radio', { name: 'Orange' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-accent', 'orange')
 
-  await page.getByRole('radio', { name: 'Blue' }).click()
+  await page.getByRole('radio', { name: 'Lavender' }).click()
   await expect(page.locator('html')).not.toHaveAttribute('data-accent', /.+/)
 })
 

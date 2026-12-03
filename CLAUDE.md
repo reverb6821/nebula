@@ -61,7 +61,8 @@ src/
   __tests__/       # cross-cutting/global tests
   assets/
   components/      # global, generic, reusable components (shared UI, not tied to one flow)
-  composables/     # global, generic composables (e.g. useNativeCmd, usePageHeader)
+  components/brand/ # NebulaIcon, NebulaLogo, icons.ts (design "Modern")
+  composables/     # global, generic composables (e.g. useNativeCmd, usePageHeader, useGlobalSearch)
   i18n/
   lib/             # utils, storage (plugin-store), platform (OS, app version)
   modules/         # one folder per business flow
@@ -122,8 +123,9 @@ src-tauri/
 ### 5. Page Header & Search Filters (`usePageHeader`)
 - `usePageHeader` is a global Pinia store composable that drives the app's top header (title, subtitle, refresh button, and a `toolsComponent` slot for flow-specific tools).
 - Each flow's **view** (in `modules/<flow>/views/`) is responsible for calling `setHeader(...)` on mount (and updating it via `watch` when relevant state changes) and `clearHeader()` on unmount.
-- The header (Graphite Adwaita design, see `DESIGN.md`) shows a centered title/subtitle and only icon actions on the right (refresh, plus optional `toolsComponent` icon buttons). `titleComponent`/`titleProps` can replace the title (e.g. Docker's Containers/Images tabs).
-- Search fields and filter chips live in a toolbar inside the view body, above the content (`SearchField` + `FilterChips` from `@/components/shared`), not in the header.
+- The header ("Modern" design, see `DESIGN.md`) shows the H1 and subtitle on the left (`live: true` adds the green live dot, `back` adds a "<- Preferences" pill for child pages), then `titleComponent` (e.g. the Containers/Images tabs) and `toolsComponent`, the global search (Ctrl K, `GlobalSearch.vue`), Refresh and the sidebar toggle. `search: false` hides search and Refresh on static pages (Privacy).
+- Search fields and filter pills live in a toolbar inside the view body, above the content (`SearchField` + `FilterPills` from `@/components/shared`), not in the header.
+- Build pages from the shared "Modern" components (`StatTile`, `ListRow`, `StatusPill`, `StatusDot`, `RingGauge`, `CoreBars`, `SparkLine`, `TrendChart`, `FloatingActionBar`, `PrefGroup`/`PrefRow`) and the icons in `@/components/brand` (`NebulaIcon`; lucide with `stroke-width="1.5"` for anything missing). Cards are `rounded-xl border border-border bg-card`, rows `rounded-lg`, pills `rounded-full`.
 - Components rendered via `toolsComponent`/`titleComponent` and toolbar controls stay dumb/presentational, driven entirely by props/emits - do not have them read the module store directly. Event handlers can be passed as `onUpdate:xxx` keys inside `toolsProps`/`titleProps`, since the header renders them with `v-bind`.
 
 ### 6. Store Pattern (Pinia)
@@ -162,7 +164,7 @@ src-tauri/
 6. **Immutability**: Maintain clean Vue reactivity; do not mutate nested reactive state directly.
 7. **Pug Templates Only**: All `<template>` blocks use `lang="pug"`.
 8. **Respect the module boundary**: generic/reusable code in `src/{components,composables,stores}`; flow-specific code stays inside `modules/<flow>/`.
-9. **In-page filters**: a flow's search/filter UI is a toolbar inside the view (`SearchField` + `FilterChips`); the header keeps title, subtitle and icon actions, set from the view via `usePageHeader`.
+9. **In-page filters**: a flow's search/filter UI is a toolbar inside the view (`SearchField` + `FilterPills`); the header keeps title, subtitle, page actions and the global search, set from the view via `usePageHeader`.
 10. **Test what has logic**: no tests for trivial wrappers; unit tests (Vitest) for real logic, E2E (Playwright) for critical flows only.
 11. **No TypeScript syntax in Pug templates**: casts (`as T`) and non-null assertions (`x!`) are not stripped from Pug template expressions in dev and break the page at runtime; move them into `<script setup>`.
 12. **Conventional Commits**: All commits must pass commitlint; do not bypass Husky hooks.

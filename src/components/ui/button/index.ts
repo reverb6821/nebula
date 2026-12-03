@@ -15,7 +15,7 @@ export const buttonVariants = cva(
         "destructive-soft":
           "bg-destructive/15 text-destructive-text hover:bg-destructive/25",
         warning:
-          "bg-warning text-warning-foreground hover:bg-warning/90",
+          "bg-warning text-[#241c00] hover:bg-warning/90",
         outline:
           "border bg-background shadow-xs hover:bg-accent hover:text-accent-foreground dark:bg-input/30 dark:border-input dark:hover:bg-input/50",
         secondary:

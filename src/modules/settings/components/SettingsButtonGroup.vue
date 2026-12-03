@@ -27,7 +27,7 @@ function moveSelection(event: KeyboardEvent, currentValue: T, options: O[]) {
 div(
   role="radiogroup"
   :aria-labelledby="ariaLabelledby"
-  :class="cn('flex flex-wrap gap-0.5 rounded-[10px] bg-white/5 p-[3px]', vertical && 'flex-col flex-nowrap')"
+  :class="cn('flex flex-wrap gap-0.5 rounded-full bg-white/4 p-[3px]', vertical && 'flex-col flex-nowrap rounded-xl')"
 )
   button(
     v-for="opt in options"
@@ -36,7 +36,7 @@ div(
     role="radio"
     :aria-checked="modelValue === opt.value"
     :tabindex="modelValue === opt.value ? 0 : -1"
-    :class="cn('min-h-9 rounded-[7px] px-3.5 text-13 font-semibold transition-colors duration-150 outline-none focus-visible:ring-3 focus-visible:ring-ring/50', modelValue === opt.value ? 'bg-white/15 text-white' : 'text-group-foreground hover:bg-white/6')"
+    :class="cn('min-h-8 rounded-full px-3.5 text-13 font-semibold transition-colors duration-150 outline-none focus-visible:ring-3 focus-visible:ring-ring/50', modelValue === opt.value ? 'bg-white/12 text-white' : 'text-[#b4b4c2] hover:bg-white/7 hover:text-white')"
     @click="emit('update:modelValue', opt.value)"
     @keydown="moveSelection($event, modelValue, options)"
   )

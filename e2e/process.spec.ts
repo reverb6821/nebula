@@ -10,7 +10,8 @@ test('renders the process page with its toolbar and empty table state', async ({
   await expect(page.getByRole('heading', { level: 1, name: 'Processes' })).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Live updates' })).toBeVisible()
   await expect(page.getByText('No processes match your search.')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'End process' })).toBeDisabled()
+  // La barra azioni flottante compare solo con un processo selezionato.
+  await expect(page.getByRole('toolbar', { name: 'Actions for the selected process' })).toHaveCount(0)
 })
 
 test('toggles live updates and filters by process search', async ({ page }) => {

@@ -64,6 +64,61 @@ describe('useSettingsStore', () => {
     expect(settings.state.fontFamily).toBe('system')
   })
 
+  it.each(['teal', 'purple', 'slate', 'pink'])('riporta a lavanda l\'accento non piu\' supportato %s', async (accent) => {
+    mockGetData.mockResolvedValue(JSON.stringify({ accent, fontSize: 'lg' }))
+    const settings = useSettingsStore()
+
+    await vi.waitUntil(() => settings.state.fontSize === 'lg')
+
+    expect(settings.state.accent).toBe('lavender')
+  })
+
+  it('usa i default delle notifiche e scarta valori non validi', async () => {
+    mockGetData.mockResolvedValue(JSON.stringify({
+      fontSize: 'lg',
+      notificationLevel: 'everything',
+      backgroundCheckSeconds: 5,
+      notifyResolved: 'yes',
+    }))
+    const settings = useSettingsStore()
+
+    await vi.waitUntil(() => settings.state.fontSize === 'lg')
+
+    expect(settings.state.notificationsEnabled).toBe(true)
+    expect(settings.state.notificationLevel).toBe('all')
+    expect(settings.state.notifyResolved).toBe(false)
+    expect(settings.state.backgroundCheckSeconds).toBe(30)
+  })
+
+  it('mantiene le preferenze delle notifiche valide', async () => {
+    mockGetData.mockResolvedValue(JSON.stringify({
+      fontSize: 'lg',
+      notificationsEnabled: false,
+      notificationLevel: 'critical',
+      notifyResolved: true,
+      backgroundCheckSeconds: 15,
+    }))
+    const settings = useSettingsStore()
+
+    await vi.waitUntil(() => settings.state.fontSize === 'lg')
+
+    expect(settings.state).toMatchObject({
+      notificationsEnabled: false,
+      notificationLevel: 'critical',
+      notifyResolved: true,
+      backgroundCheckSeconds: 15,
+    })
+  })
+
+  it.each(['blue', 'orange'])('mantiene l\'accento %s ancora supportato', async (accent) => {
+    mockGetData.mockResolvedValue(JSON.stringify({ accent, fontSize: 'lg' }))
+    const settings = useSettingsStore()
+
+    await vi.waitUntil(() => settings.state.fontSize === 'lg')
+
+    expect(settings.state.accent).toBe(accent)
+  })
+
   it('torna ai default se la chiave non esiste ancora (prima esecuzione)', async () => {
     // getData rigetta se la chiave non c'è (StorageKeyNotFoundError)
     mockGetData.mockRejectedValue(new Error('NE_ST_NOSTKEY'))
@@ -118,7 +173,7 @@ describe('useSettingsStore', () => {
 
   it('applyToDOM imposta le CSS variable e le classi corrette', () => {
     applyToDOM({
-      accent: 'teal',
+      accent: 'violet',
       fontSize: 'sm',
       fontFamily: 'mono',
       lineHeight: 'loose',
@@ -131,13 +186,13 @@ describe('useSettingsStore', () => {
     expect(root.style.getPropertyValue('--app-line-height')).toBe('2')
     expect(root.classList.contains('reduce-motion')).toBe(true)
     expect(root.classList.contains('high-contrast')).toBe(true)
-    expect(root.dataset.accent).toBe('teal')
+    expect(root.dataset.accent).toBe('violet')
   })
 
-  it('applyToDOM rimuove data-accent per il blu di default', () => {
+  it('applyToDOM rimuove data-accent per la lavanda di default', () => {
     document.documentElement.dataset.accent = 'orange'
     applyToDOM({
-      accent: 'blue',
+      accent: 'lavender',
       fontSize: 'base',
       fontFamily: 'system',
       lineHeight: 'normal',

@@ -33,9 +33,10 @@ function formatKb(bytes: number): string {
 }
 
 // Arancio (caution) da 15% in su, come nel design.
-function cpuColorClass(percent: number): string {
-  if (percent >= 15) return 'text-caution'
-  return 'text-foreground'
+const CPU_HIGH = 15
+
+function cpuBarClass(percent: number): string {
+  return percent >= CPU_HIGH ? 'bg-caution' : 'bg-primary-text'
 }
 
 // Argomenti del comando senza l'eseguibile, per la colonna Command.
@@ -61,7 +62,7 @@ export function createProcessColumns(
         'button',
         {
           type: 'button',
-          class: `${align === 'right' ? 'ml-auto flex w-fit' : 'inline-flex'} items-center gap-1 ${active ? 'text-primary-text' : 'hover:text-foreground'}`,
+          class: `${align === 'right' ? 'ml-auto flex w-fit' : 'inline-flex'} items-center gap-1 ${active ? 'text-primary-text' : 'hover:text-white'}`,
           onClick: () => onSort(key),
         },
         [
@@ -78,7 +79,7 @@ export function createProcessColumns(
     {
       accessorKey: 'pid',
       header: sortableHeader('PID', 'pid'),
-      cell: ({ row }) => h('span', { class: 'block text-right text-group-foreground' }, row.original.pid),
+      cell: ({ row }) => h('span', { class: 'block text-right text-[#b4b4c2]' }, row.original.pid),
     },
     {
       accessorKey: 'user',
@@ -88,7 +89,7 @@ export function createProcessColumns(
     {
       accessorKey: 'pri',
       header: sortableHeader('PRI', 'pri'),
-      cell: ({ row }) => h('span', { class: 'block text-right' }, row.original.pri),
+      cell: ({ row }) => h('span', { class: 'block text-right text-muted-foreground' }, row.original.pri),
     },
     {
       accessorKey: 'ni',
@@ -96,7 +97,7 @@ export function createProcessColumns(
       cell: ({ row }) =>
         h(
           'span',
-          { class: `block text-right ${row.original.ni < 0 ? 'text-destructive-text' : ''}` },
+          { class: `block text-right ${row.original.ni < 0 ? 'text-destructive-text' : 'text-muted-foreground'}` },
           row.original.ni,
         ),
     },
@@ -127,13 +128,18 @@ export function createProcessColumns(
     },
     {
       accessorKey: 'cpuPercent',
-      header: sortableHeader('CPU%', 'cpuPercent'),
+      header: sortableHeader('CPU%', 'cpuPercent', 'left'),
+      // Barra inline (ambra dal 15%) + valore, come nell'anteprima.
       cell: ({ row }) =>
-        h(
-          'span',
-          { class: `block text-right font-semibold ${cpuColorClass(row.original.cpuPercent)}` },
-          row.original.cpuPercent.toFixed(1),
-        ),
+        h('span', { class: 'flex min-w-[120px] items-center gap-2.5' }, [
+          h('span', { class: 'h-[5px] flex-1 rounded-full bg-white/5', 'aria-hidden': 'true' }, [
+            h('span', {
+              class: `block h-full rounded-full ${cpuBarClass(row.original.cpuPercent)}`,
+              style: { width: `${Math.min(100, row.original.cpuPercent)}%` },
+            }),
+          ]),
+          h('span', { class: 'w-9 text-right font-semibold' }, row.original.cpuPercent.toFixed(1)),
+        ]),
     },
     {
       accessorKey: 'memPercent',
@@ -149,8 +155,8 @@ export function createProcessColumns(
       accessorKey: 'name',
       header: sortableHeader('Command', 'name', 'left'),
       cell: ({ row }) =>
-        h('span', { class: 'flex max-w-[520px] min-w-0 items-center gap-2.5', title: row.original.cmd || row.original.name }, [
-          h('span', { class: 'inline-flex size-[22px] shrink-0 items-center justify-center rounded-[6px] bg-white/8' }, [
+        h('span', { class: 'flex max-w-[460px] min-w-0 items-center gap-2.5', title: row.original.cmd || row.original.name }, [
+          h('span', { class: 'inline-flex size-[22px] shrink-0 items-center justify-center rounded-[6px] bg-white/6' }, [
             h(ProcessIcon, { process: row.original }),
           ]),
           h('span', { class: 'shrink-0 font-sans font-semibold' }, row.original.name),

@@ -8,9 +8,9 @@ test.beforeEach(async ({ page }) => {
 
 test('renders the resource overview', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible()
-  await expect(page.getByText('Processor', { exact: true })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Processor history' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Memory & swap' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'System health' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Processor', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Memory', exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Disk activity' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Top processes' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Needs attention' })).toBeVisible()

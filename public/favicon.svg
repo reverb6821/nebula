@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><title>Nebula</title>
+  <defs>
+    <linearGradient id="nb-face" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#2b3a8f"/>
+      <stop offset="0.55" stop-color="#241f6b"/>
+      <stop offset="1" stop-color="#1a1446"/>
+    </linearGradient>
+    <radialGradient id="nb-glow-a" cx="0.3" cy="0.3" r="0.55">
+      <stop offset="0" stop-color="#62a0ea" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#62a0ea" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="nb-glow-b" cx="0.78" cy="0.72" r="0.5">
+      <stop offset="0" stop-color="#c061cb" stop-opacity="0.65"/>
+      <stop offset="1" stop-color="#c061cb" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="nb-core" cx="0.38" cy="0.34" r="0.7">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.55" stop-color="#dbe9fb"/>
+      <stop offset="1" stop-color="#99c1f1"/>
+    </radialGradient>
+    <clipPath id="nb-clip"><rect x="8" y="10" width="112" height="104" rx="26"/></clipPath>
+  </defs>
+  <!-- side (depth band, GNOME style) -->
+  <rect x="8" y="18" width="112" height="104" rx="26" fill="#120e33"/>
+  <!-- face -->
+  <rect x="8" y="10" width="112" height="104" rx="26" fill="url(#nb-face)"/>
+  <g clip-path="url(#nb-clip)">
+    <rect x="8" y="10" width="112" height="104" fill="url(#nb-glow-a)"/>
+    <rect x="8" y="10" width="112" height="104" fill="url(#nb-glow-b)"/>
+    <g fill="#ffffff">
+      <circle cx="28" cy="30" r="1.6" opacity="0.9"/>
+      <circle cx="96" cy="26" r="1.2" opacity="0.7"/>
+      <circle cx="102" cy="58" r="1.4" opacity="0.8"/>
+      <circle cx="24" cy="86" r="1.2" opacity="0.6"/>
+      <circle cx="44" cy="100" r="1" opacity="0.6"/>
+      <circle cx="84" cy="98" r="1.3" opacity="0.7"/>
+    </g>
+  </g>
+  <!-- orbit: back half -->
+  <path d="M 25.63 79.08 A 42 15 -24 0 1 102.37 44.92" fill="none" stroke="#ffffff" stroke-opacity="0.35" stroke-width="4" stroke-linecap="round"/>
+  <!-- core -->
+  <circle cx="64" cy="62" r="20" fill="url(#nb-core)"/>
+  <circle cx="64" cy="62" r="20" fill="none" stroke="#ffffff" stroke-opacity="0.6" stroke-width="1"/>
+  <!-- orbit: front half -->
+  <path d="M 102.37 44.92 A 42 15 -24 0 1 25.63 79.08" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round"/>
+  <!-- container on the orbit -->
+  <g transform="translate(95.4 59.6) rotate(-24)">
+    <rect x="-8" y="-8" width="16" height="16" rx="3.5" fill="#ffa348"/>
+    <path d="M -8 -1 H 8" stroke="#c64600" stroke-width="1.6"/>
+    <rect x="-8" y="-8" width="16" height="16" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="1"/>
+  </g>
+  <!-- top highlight -->
+  <rect x="8.5" y="10.5" width="111" height="103" rx="25.5" fill="none" stroke="#ffffff" stroke-opacity="0.12"/>
+</svg>

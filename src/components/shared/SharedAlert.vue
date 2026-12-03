@@ -37,11 +37,11 @@ const icon = computed(() => {
 const variantClass = computed(() => {
   switch (props.variant) {
     case 'destructive':
-      return 'border-destructive/30 bg-destructive-surface text-destructive-text [&>svg]:text-destructive-text'
+      return 'border-destructive/15 bg-destructive/8 text-destructive-text [&>svg]:text-destructive-text'
     case 'success':
       return 'border-success/20 bg-success/10 text-success [&>svg]:text-success'
     case 'warning':
-      return 'border-warning/20 bg-warning-surface text-warning-text [&>svg]:text-warning'
+      return 'border-warning/15 bg-warning/7 text-warning-text [&>svg]:text-warning-text'
     case 'default':
     default:
       return 'border-border bg-card text-foreground [&>svg]:text-primary-text'

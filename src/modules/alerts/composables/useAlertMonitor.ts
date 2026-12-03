@@ -1,9 +1,10 @@
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import type { Daemon } from '@/types/daemon'
 import type { Process } from '@/types/process'
 import type { FsEntry, ResourcesSnapshot, SensorsSnapshot } from '@/types/resources'
 import type {
   AlertCategory,
+  AlertEvent,
   AlertPreset,
   NormalizedDaemonRecord,
   NormalizedFilesystemRecord,
@@ -21,12 +22,15 @@ import { useResourcesStore } from '@/modules/dashboard/store'
 import { listFilesystems } from '@/modules/dashboard/composables/useFileSystemApi'
 import { useProcessesStore } from '@/modules/process/store'
 import { useDaemonsStore } from '@/modules/daemons/store'
-import { notifyTriggeredAlert } from '@/modules/alerts/composables/useAlertNotifications'
+import { notifyAlerts } from '@/modules/alerts/composables/useAlertNotifications'
+import { useSettingsStore } from '@/modules/settings/store'
 
 // Cadenza piena quando una vista mostra gli alert (Overview, Alerts);
 // in background resta attiva solo per badge sidebar e notifiche.
 export const POLL_INTERVAL_MS = 5_000
-export const BACKGROUND_POLL_INTERVAL_MS = 60_000
+// Default della cadenza in background; quella effettiva viene dalle
+// Preferenze (Notifiche > Controllo in background).
+export const BACKGROUND_POLL_INTERVAL_MS = 30_000
 
 interface Collection<T> {
   value: T
@@ -221,6 +225,8 @@ export function useAlertMonitor() {
       // aggiornati badge sidebar e lista "Needs attention".
       if (daemons.value) daemonsStore.syncDaemons(daemons.value)
       health.forEach((record) => alertsStore.recordSourceHealth(record))
+      const triggered: AlertEvent[] = []
+      const resolved: AlertEvent[] = []
       for (const preset of ALERT_PRESETS) {
         for (const record of recordsFor(snapshot, preset.category)) {
           const resourceKey = String(record.resourceKey ?? 'unknown')
@@ -234,11 +240,12 @@ export function useAlertMonitor() {
           )
           alertsStore.setEvaluationState(identity, evaluation.nextState)
           const event = alertsStore.applyEvaluation(evaluation)
-          if (evaluation.transition === 'triggered' && event) {
-            await notifyTriggeredAlert(event)
-          }
+          if (event && evaluation.transition === 'triggered') triggered.push(event)
+          if (event && evaluation.transition === 'resolved') resolved.push(event)
         }
       }
+      // Una sola notifica per controllo, anche se scattano piu' avvisi.
+      await notifyAlerts(triggered, resolved)
     } catch (pollError) {
       if (currentGeneration === generation) error.value = messageFor(pollError)
     } finally {
@@ -276,7 +283,7 @@ export function useAlertMonitor() {
   return { start, stop, isRunning, isLoading, error, pollNow, setPollInterval }
 }
 
-// Istanza unica condivisa: avviata una volta da AppLayout e letta dalle
+// Istanza unica condivisa: avviata una volta da AppShell e letta dalle
 // viste (stato di caricamento/errore) senza avviarne altre. Cosi' banner
 // Overview, badge sidebar e pagina Alerts leggono gli stessi eventi.
 let sharedMonitor: ReturnType<typeof useAlertMonitor> | null = null
@@ -290,8 +297,13 @@ export function useSharedAlertMonitor() {
 // condiviso gira a POLL_INTERVAL_MS, altrimenti a BACKGROUND_POLL_INTERVAL_MS.
 let alertViewers = 0
 
+function backgroundIntervalMs(): number {
+  const seconds = useSettingsStore().state.backgroundCheckSeconds
+  return seconds > 0 ? seconds * 1000 : BACKGROUND_POLL_INTERVAL_MS
+}
+
 function applyViewerCadence(monitor: ReturnType<typeof useAlertMonitor>) {
-  monitor.setPollInterval(alertViewers > 0 ? POLL_INTERVAL_MS : BACKGROUND_POLL_INTERVAL_MS)
+  monitor.setPollInterval(alertViewers > 0 ? POLL_INTERVAL_MS : backgroundIntervalMs())
 }
 
 export function useAlertMonitorViewer() {
@@ -312,5 +324,8 @@ export function useAlertMonitorViewer() {
 export function useAlertMonitorBackground() {
   const monitor = useSharedAlertMonitor()
   applyViewerCadence(monitor)
+  // La cadenza in background segue la preferenza (anche dopo il caricamento
+  // asincrono delle impostazioni salvate).
+  watch(() => useSettingsStore().state.backgroundCheckSeconds, () => applyViewerCadence(monitor))
   return monitor
 }

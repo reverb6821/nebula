@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { PrefGroup, PrefRow } from '@/components/shared'
 import { useI18n } from 'vue-i18n'
 import { availableLocales, setLocale, type LocaleCode } from '@/i18n'
 import type { AcceptableValue } from 'reka-ui'
@@ -9,8 +10,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import SettingsSection from './SettingsSection.vue'
-import SettingsRow from './SettingsRow.vue'
 
 const { t, locale } = useI18n()
 
@@ -20,13 +19,13 @@ function onLocaleChange(value: AcceptableValue) {
 </script>
 
 <template lang="pug">
-SettingsSection(:title="t('settings.sectionLanguage')")
-  SettingsRow(:label="t('settings.interfaceLanguage')" :hint="t('settings.languageHint')")
+PrefGroup(:title="t('settings.sectionLanguage')")
+  PrefRow(:label="t('settings.interfaceLanguage')" :hint="t('settings.languageHint')")
     template(#default="{ labelId }")
       Select(:model-value="locale" @update:model-value="onLocaleChange")
-        SelectTrigger(:aria-labelledby="labelId" class="min-h-10 w-48 rounded-[9px] border-0 bg-white/10 px-3.5 font-medium hover:bg-white/15 dark:bg-white/10 dark:hover:bg-white/15")
+        SelectTrigger(:aria-labelledby="labelId" class="min-h-10 w-48 rounded-md border-0 bg-white/7 px-3.5 font-medium hover:bg-white/12 dark:bg-white/7 dark:hover:bg-white/12")
           SelectValue
-        SelectContent(class="rounded-[10px] border-border bg-popover")
+        SelectContent(class="rounded-md border-border bg-popover")
           SelectItem(
             v-for="loc in availableLocales"
             :key="loc.code"

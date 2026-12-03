@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { Box, Layers } from '@lucide/vue'
+import { NebulaIcon } from '@/components/brand'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
-// Tabs Containers / Images al posto del titolo nell'header (dumb:
+// Tabs a pillola Containers / Images accanto al titolo nell'header (dumb:
 // pilotato da props via usePageHeader.titleProps).
 type DockerTab = 'containers' | 'images'
 
@@ -22,17 +22,17 @@ function onUpdate(value: string | number) {
 
 <template lang="pug">
 Tabs(:model-value="modelValue" @update:model-value="onUpdate")
-  TabsList(:aria-label="label" class="h-auto gap-1 bg-transparent p-0")
+  TabsList(:aria-label="label" class="h-auto gap-0.5 rounded-full border border-white/7 bg-card p-1")
     TabsTrigger(
       value="containers"
-      class="min-h-10 flex-none gap-2 rounded-[9px] border-0 px-[18px] text-sm font-semibold text-white hover:bg-white/8 data-[state=active]:bg-white/14 data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-white/14 [&_svg]:size-4"
+      class="min-h-9 flex-none gap-2 rounded-full border-0 px-3.5 text-13 font-semibold text-[#b4b4c2] hover:text-white data-[state=active]:bg-white/12 data-[state=active]:text-white data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-white/12 dark:data-[state=active]:text-white"
     )
-      Box(aria-hidden="true")
+      NebulaIcon(name="containers" :size="16")
       | {{ containersLabel }}
     TabsTrigger(
       value="images"
-      class="min-h-10 flex-none gap-2 rounded-[9px] border-0 px-[18px] text-sm font-semibold text-white hover:bg-white/8 data-[state=active]:bg-white/14 data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-white/14 [&_svg]:size-4"
+      class="min-h-9 flex-none gap-2 rounded-full border-0 px-3.5 text-13 font-semibold text-[#b4b4c2] hover:text-white data-[state=active]:bg-white/12 data-[state=active]:text-white data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-white/12 dark:data-[state=active]:text-white"
     )
-      Layers(aria-hidden="true")
+      NebulaIcon(name="images" :size="16")
       | {{ imagesLabel }}
 </template>

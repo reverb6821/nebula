@@ -1,11 +1,10 @@
 <script setup lang="ts">
+import { PrefGroup, PrefRow } from '@/components/shared'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RadioGroupItem, RadioGroupRoot } from 'reka-ui'
 import { Check } from '@lucide/vue'
 import { useSettingsStore, type AccentColor, type FontSize, type LineHeight } from '@/modules/settings/store'
-import SettingsSection from '@/modules/settings/components/SettingsSection.vue'
-import SettingsRow from '@/modules/settings/components/SettingsRow.vue'
 import SettingsButtonGroup from '@/modules/settings/components/SettingsButtonGroup.vue'
 
 const { t } = useI18n()
@@ -14,11 +13,11 @@ const s = computed(() => settings.state)
 
 // Colori dei campioni: stessi valori di --primary per ogni [data-accent].
 const accentOptions = computed<{ value: AccentColor; label: string; color: string }[]>(() => [
-  { value: 'blue',   label: t('settings.accentBlue'),   color: '#1c71d8' },
-  { value: 'teal',   label: t('settings.accentTeal'),   color: '#2a7a6f' },
-  { value: 'purple', label: t('settings.accentPurple'), color: '#813d9c' },
-  { value: 'orange', label: t('settings.accentOrange'), color: '#c64600' },
-  { value: 'slate',  label: t('settings.accentSlate'),  color: '#5e5c64' },
+  { value: 'lavender', label: t('settings.accentLavender'), color: '#7b8cff' },
+  { value: 'blue',     label: t('settings.accentBlue'),     color: '#3584e4' },
+  { value: 'violet',   label: t('settings.accentViolet'),   color: '#c061cb' },
+  { value: 'green',    label: t('settings.accentGreen'),    color: '#2ec27e' },
+  { value: 'orange',   label: t('settings.accentOrange'),   color: '#ffa348' },
 ])
 
 const fontSizeOptions = computed<{ value: FontSize; label: string }[]>(() => [
@@ -41,8 +40,8 @@ function onAccent(value: unknown) {
 </script>
 
 <template lang="pug">
-SettingsSection(:title="t('settings.sectionAppearance')")
-  SettingsRow(:label="t('settings.accentColor')" :hint="t('settings.accentColorHint')")
+PrefGroup(:title="t('settings.sectionAppearance')")
+  PrefRow(:label="t('settings.accentColor')" :hint="t('settings.accentColorHint')")
     template(#default="{ labelId }")
       RadioGroupRoot(
         :model-value="s.accent"
@@ -59,12 +58,12 @@ SettingsSection(:title="t('settings.sectionAppearance')")
           class="group inline-flex size-10 items-center justify-center rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
         )
           span(
-            class="inline-flex size-7 items-center justify-center rounded-full group-data-[state=checked]:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--swatch)]"
+            class="inline-flex size-[30px] items-center justify-center rounded-full group-data-[state=checked]:shadow-[0_0_0_3px_var(--card),0_0_0_5px_var(--swatch)]"
             :style="{ background: option.color, '--swatch': option.color }"
           )
-            Check(class="hidden size-3.5 text-white group-data-[state=checked]:block" :stroke-width="3" aria-hidden="true")
+            Check(class="hidden size-3.5 text-[#0d0f2a] group-data-[state=checked]:block" :stroke-width="3" aria-hidden="true")
 
-  SettingsRow(:label="t('settings.fontSize')")
+  PrefRow(:label="t('settings.fontSize')")
     template(#default="{ labelId }")
       SettingsButtonGroup(
         :options="fontSizeOptions"
@@ -73,7 +72,7 @@ SettingsSection(:title="t('settings.sectionAppearance')")
         @update:model-value="settings.set('fontSize', $event)"
       )
 
-  SettingsRow(:label="t('settings.lineHeight')")
+  PrefRow(:label="t('settings.lineHeight')")
     template(#default="{ labelId }")
       SettingsButtonGroup(
         :options="lineHeightOptions"

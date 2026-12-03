@@ -90,8 +90,8 @@ describe('ProcessDataTable', () => {
     const rows = wrapper.findAll('tbody tr[role="row"]')
     expect(rows[0]!.attributes('aria-selected')).toBe('false')
     expect(rows[1]!.attributes('aria-selected')).toBe('true')
-    expect(rows[1]!.classes()).toContain('bg-primary/25')
-    expect(rows[0]!.classes()).not.toContain('bg-primary/25')
+    expect(rows[1]!.classes()).toContain('bg-primary/15')
+    expect(rows[0]!.classes()).not.toContain('bg-primary/15')
   })
  
   it('applica opacity-50 solo alle righe con pid in pendingPids', () => {

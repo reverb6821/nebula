@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
-import { ArrowDownUp, Cpu, Database, HardDrive, MemoryStick, RotateCcw, Thermometer, Zap } from '@lucide/vue'
-import { Button } from '@/components/ui/button'
-import { BoxedList, BoxedListRow, MeterBar, StatCard, StatusDot, TrendChart } from '@/components/shared'
-import type { StatusDotTone } from '@/components/shared/StatusDot.vue'
+import { HardDrive, Thermometer, Zap } from '@lucide/vue'
+import { CoreBars, FilterPills, RingGauge, SparkLine, TrendChart } from '@/components/shared'
+import { NebulaIcon } from '@/components/brand'
 import { usePageHeader } from '@/composables/usePageHeader'
 import { useAlertsStore } from '@/modules/alerts/store'
 import { useAlertMonitorViewer } from '@/modules/alerts/composables/useAlertMonitor'
@@ -13,12 +12,15 @@ import { useDaemonsStore } from '@/modules/daemons/store'
 import { useDockerStore } from '@/modules/docker/store'
 import { useProcessesStore } from '@/modules/process/store'
 import { useResourcesStore } from '../store'
-import HealthBanner from '../components/HealthBanner.vue'
-import ChartLegendValue from '../components/ChartLegendValue.vue'
 import { listFilesystems } from '../composables/useFileSystemApi'
 import { formatBytesDecimal, formatPercent, formatRateBinary, formatTemp, formatWatts } from '../utils/format'
-import type { ContainerStatus } from '@/types/docker'
 import type { FsEntry } from '@/types/resources'
+import {
+  CHART_POINTS,
+  recordCpuSample,
+  useCpuHistoryRange,
+  type CpuRange,
+} from '../composables/useCpuHistoryRange'
 
 const { t } = useI18n()
 const { setHeader, clearHeader } = usePageHeader()
@@ -26,7 +28,7 @@ const { setHeader, clearHeader } = usePageHeader()
 const resources = useResourcesStore()
 const {
   snapshot, sensors, sensorsUnavailable,
-  cpuOverallHistory, memHistory,
+  cpuOverallHistory,
   netRxHistory, netTxHistory, diskReadHistory, diskWriteHistory,
   cpuTempAvg, gpuTempAvg, cpuPowerAvg, gpuPowerAvg,
   netMaxRate, diskMaxRate,
@@ -35,7 +37,7 @@ const {
 // La Overview mostra banner e lista alert: monitor a cadenza piena.
 useAlertMonitorViewer()
 const alertsStore = useAlertsStore()
-const { activeAlertCount, hasCriticalActive, degradedSources } = storeToRefs(alertsStore)
+const { degradedSources } = storeToRefs(alertsStore)
 
 const daemonsStore = useDaemonsStore()
 const { daemons, pendingNames } = storeToRefs(daemonsStore)
@@ -47,7 +49,7 @@ const processesStore = useProcessesStore()
 const { processes } = storeToRefs(processesStore)
 
 const HISTORY_POINTS = 60
-const SPARK_POINTS = 30
+const SPARK_POINTS = 40
 
 // ─── File system ────────────────────────────────────────────────────────────
 
@@ -77,6 +79,7 @@ onMounted(() => {
   setHeader({
     title: t('overview.title'),
     subtitle: t('overview.subtitle'),
+    live: true,
     toolsComponent: null,
     onRefresh: refresh,
   })
@@ -106,35 +109,33 @@ function percentParts(value: number) {
   return splitUnit(formatPercent(value))
 }
 
-function initials(name: string): string {
-  const clean = name.replace(/[^A-Za-z0-9]/g, '')
-  if (!clean) return '?'
-  return (clean[0]!.toUpperCase() + (clean[1] ?? '').toLowerCase())
-}
-
 // ─── KPI ────────────────────────────────────────────────────────────────────
 
 const cpuPercent = computed(() => snapshot.value?.cpuOverallPercent ?? 0)
 const memPercent = computed(() => snapshot.value?.memUsedPercent ?? 0)
 const cores = computed(() => snapshot.value?.cpuCores ?? [])
 
-const networkDegraded = computed(() => degradedSources.value.some((source) => source.category === 'network'))
 const netTotalRate = computed(() => (snapshot.value?.netRxRate ?? 0) + (snapshot.value?.netTxRate ?? 0))
 const netTotalHistory = computed(() => netRxHistory.value.map((rx, i) => rx + (netTxHistory.value[i] ?? 0)))
 const netSparkMax = computed(() => Math.max(1024, ...netTotalHistory.value.slice(-SPARK_POINTS)) * 1.2)
-const cpuSparkMax = computed(() => Math.max(10, ...cpuOverallHistory.value.slice(-SPARK_POINTS)) * 1.2)
 
 const diskPercent = computed(() => rootFs.value?.usedPercent ?? 0)
-const diskHigh = computed(() => diskPercent.value > 70)
 
-const memFootnote = computed(() => {
-  const s = snapshot.value
-  if (!s) return undefined
-  const cached = t('overview.cached', { value: formatBytesDecimal(s.memCacheBytes) })
-  const swap = s.swapUsedBytes > 0
-    ? t('overview.swapUsed', { value: formatBytesDecimal(s.swapUsedBytes) })
-    : t('overview.swapUnused')
-  return `${cached} · ${swap}`
+// Pillola gialla in System health: solo se una sorgente e' degradata.
+const degradedLabel = computed(() => degradedSources.value.length === 0
+  ? null
+  : t('overview.degradedPill', {
+      sources: degradedSources.value.map((s) => t(`overview.sourcesShort.${s.source}`)).join(', '),
+    }))
+
+// ─── Processor: 1m / 5m / 15m ───────────────────────────────────────────────
+
+const cpuRange = ref<CpuRange>('1m')
+const { values: cpuRangeValues } = useCpuHistoryRange(cpuRange)
+const cpuRangeItems = computed(() => (['1m', '5m', '15m'] as const).map((value) => ({ value, label: value })))
+
+watch(() => snapshot.value?.cpuOverallPercent, (value) => {
+  if (value !== undefined) recordCpuSample(value)
 })
 
 // ─── Memory & swap ──────────────────────────────────────────────────────────
@@ -151,34 +152,28 @@ const memBreakdown = computed(() => {
 
 // ─── Grafici ────────────────────────────────────────────────────────────────
 
+// Prima del primo campione dell'intervallo scelto si usa la storia
+// dello store (ultimo minuto), cosi' il grafico non parte vuoto.
+const cpuChartValues = computed(() => cpuRangeValues.value.length >= 2 ? cpuRangeValues.value : cpuOverallHistory.value)
 const cpuSeries = computed(() => [{
-  id: 'cpu', values: cpuOverallHistory.value, color: 'var(--primary-text)', area: true, fill: 'var(--primary)', fillOpacity: 0.28,
-}])
-const cpuSparkSeries = computed(() => [{
-  id: 'cpu', values: cpuOverallHistory.value.slice(-SPARK_POINTS), color: 'var(--primary-text)', area: true, fill: 'var(--primary)', fillOpacity: 0.25,
-}])
-const netSparkSeries = computed(() => [{
-  id: 'net', values: netTotalHistory.value.slice(-SPARK_POINTS), color: networkDegraded.value ? 'var(--caution)' : 'var(--primary-text)',
-}])
-const memSeries = computed(() => [{
-  id: 'mem', values: memHistory.value, color: 'var(--primary-text)', area: true, fill: 'var(--primary)', fillOpacity: 0.22,
+  id: 'cpu', values: cpuChartValues.value, color: 'var(--primary-text)', area: true, fill: 'var(--primary)', fillOpacity: 0.3,
 }])
 const netSeries = computed(() => [
-  { id: 'rx', values: netRxHistory.value, color: 'var(--chart-1)' },
-  { id: 'tx', values: netTxHistory.value, color: 'var(--chart-2)', dashed: true },
+  { id: 'rx', values: netRxHistory.value, color: 'var(--success)' },
+  { id: 'tx', values: netTxHistory.value, color: 'var(--caution)', dashed: true },
 ])
 const diskSeries = computed(() => [
-  { id: 'read', values: diskReadHistory.value, color: 'var(--chart-1)' },
-  { id: 'write', values: diskWriteHistory.value, color: 'var(--chart-2)', dashed: true },
+  { id: 'read', values: diskReadHistory.value, color: 'var(--primary-text)' },
+  { id: 'write', values: diskWriteHistory.value, color: 'var(--caution)', dashed: true },
 ])
-
-const xAxis = computed(() => ['60 s', '45 s', '30 s', '15 s', t('overview.now')])
 
 // ─── Liste ──────────────────────────────────────────────────────────────────
 
 const topProcesses = computed(() =>
   [...processes.value].sort((a, b) => b.cpuPercent - a.cpuPercent).slice(0, 5),
 )
+// Barra sottile relativa al processo piu' carico (come l'anteprima).
+const topCpuMax = computed(() => Math.max(1, ...topProcesses.value.map((p) => p.cpuPercent)))
 
 const overviewContainers = computed(() =>
   [...containers.value]
@@ -186,308 +181,307 @@ const overviewContainers = computed(() =>
     .slice(0, 5),
 )
 
-function containerTone(status: ContainerStatus): StatusDotTone {
-  if (status === 'running') return 'running'
-  if (status === 'dead') return 'failed'
-  if (status === 'restarting' || status === 'paused') return 'warning'
-  return 'idle'
-}
-
 const failedUnits = computed(() => daemons.value.filter((d) => d.status === 'failed'))
 
-const bannerVisible = computed(() => activeAlertCount.value > 0 || degradedSources.value.length > 0)
-const bannerTitle = computed(() => degradedSources.value.length > 0
-  ? t('overview.bannerDegraded', activeAlertCount.value)
-  : t('overview.bannerAlerts', activeAlertCount.value))
-const bannerDescription = computed(() => {
-  const parts: string[] = []
-  if (degradedSources.value.length > 0) {
-    parts.push(t('overview.bannerSources', {
-      sources: degradedSources.value.map((s) => t(`overview.sources.${s.source}`)).join(', '),
-    }))
-  }
-  if (failedUnits.value.length > 0) parts.push(t('overview.bannerUnits', failedUnits.value.length))
-  return parts.join(' ')
-})
+
+const attentionCount = computed(() => failedUnits.value.length + degradedSources.value.length)
 
 function fsTone(percent: number): string {
-  return percent > 70 ? 'bg-warning' : 'bg-primary-text'
+  return percent > 70 ? 'bg-caution' : 'bg-primary-text'
 }
 </script>
 
+
 <template lang="pug">
-div(class="mx-auto flex w-full max-w-[1240px] flex-col gap-5 px-8 pt-2 pb-12")
+//- Overview "Modern" (design/nebula-handoff/source/Main.dc.html)
+div(class="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] gap-2.5 pb-2.5")
 
-  HealthBanner(
-    v-if="bannerVisible"
-    :title="bannerTitle"
-    :description="bannerDescription"
-    :action-label="t('overview.reviewAlerts')"
-    :critical="hasCriticalActive"
-    to="/alerts"
+  //- System health
+  section(
+    :aria-label="t('overview.systemHealth')"
+    class="col-span-full flex flex-col gap-[22px] rounded-xl border border-border bg-card px-[26px] py-6"
   )
+    div(class="flex flex-wrap items-center gap-3")
+      h2(class="flex-1 text-15 font-semibold") {{ t('overview.systemHealth') }}
+      RouterLink(
+        v-if="degradedLabel"
+        to="/alerts"
+        class="inline-flex min-h-[34px] items-center gap-2 rounded-full bg-warning/12 px-3 text-13 font-semibold text-warning-text hover:bg-warning/18"
+      )
+        NebulaIcon(name="warning" :size="15")
+        | {{ degradedLabel }}
+    div(class="flex flex-wrap gap-7")
+      div(class="flex min-w-0 flex-[1_1_220px] items-center gap-[18px]")
+        RingGauge(:value="cpuPercent" color="var(--primary-text)" :label="t('overview.ringLabel', { name: t('overview.processor'), value: formatPercent(cpuPercent) })")
+        div(class="flex min-w-0 flex-col gap-0.5")
+          span(class="text-13 font-medium text-muted-foreground") {{ t('overview.processor') }}
+          span(class="flex items-baseline gap-1")
+            span(class="text-kpi font-bold tracking-[-0.03em]") {{ percentParts(cpuPercent).value }}
+            span(class="text-15 font-semibold text-muted-foreground") %
+          span(v-if="cores.length" class="font-mono text-xs text-muted-foreground") {{ t('overview.threads', { n: cores.length }) }}
+      div(class="flex min-w-0 flex-[1_1_220px] items-center gap-[18px]")
+        RingGauge(:value="memPercent" color="var(--memory)" :label="t('overview.ringLabel', { name: t('overview.memory'), value: formatPercent(memPercent) })")
+        div(class="flex min-w-0 flex-col gap-0.5")
+          span(class="text-13 font-medium text-muted-foreground") {{ t('overview.memory') }}
+          span(class="flex items-baseline gap-1")
+            span(class="text-kpi font-bold tracking-[-0.03em]") {{ percentParts(memPercent).value }}
+            span(class="text-15 font-semibold text-muted-foreground") %
+          span(v-if="snapshot" class="font-mono text-xs text-muted-foreground") {{ formatBytesDecimal(snapshot.memUsedBytes) }} / {{ formatBytesDecimal(snapshot.memTotalBytes) }}
+      div(class="flex min-w-0 flex-[1_1_220px] items-center gap-[18px]")
+        RingGauge(:value="diskPercent" color="var(--caution)" :label="t('overview.ringLabel', { name: `${t('overview.disk')} ${rootFs?.mount ?? '/'}`, value: `${Math.round(diskPercent)}%` })")
+        div(class="flex min-w-0 flex-col gap-0.5")
+          span(class="text-13 font-medium text-muted-foreground")
+            | {{ t('overview.disk') }}
+            |
+            span(class="font-mono") {{ rootFs?.mount ?? '/' }}
+          span(class="flex items-baseline gap-1")
+            span(class="text-kpi font-bold tracking-[-0.03em]") {{ rootFs ? Math.round(diskPercent) : '–' }}
+            span(class="text-15 font-semibold text-muted-foreground") %
+          span(v-if="rootFs" class="font-mono text-xs text-muted-foreground") {{ t('overview.free', { value: formatBytesDecimal(rootFs.availBytes) }) }}
+      div(class="flex min-w-0 flex-[1_1_220px] flex-col justify-center gap-1.5")
+        span(class="text-13 font-medium text-muted-foreground") {{ t('overview.network') }}
+        span(class="flex items-baseline gap-1")
+          span(class="text-kpi font-bold tracking-[-0.03em]") {{ splitUnit(formatRateBinary(netTotalRate)).value }}
+          span(class="text-15 font-semibold text-muted-foreground") {{ splitUnit(formatRateBinary(netTotalRate)).unit }}
+        SparkLine(:values="netTotalHistory.slice(-SPARK_POINTS)" :max="netSparkMax" :points="SPARK_POINTS" color="var(--success)")
 
-  //- KPI
-  section(:aria-label="t('overview.title')" class="grid grid-cols-[repeat(auto-fit,minmax(min(230px,100%),1fr))] gap-3.5")
-    StatCard(
-      :icon="Cpu"
-      :label="t('overview.processor')"
-      :meta="cores.length ? t('overview.threads', { n: cores.length }) : undefined"
-      :value="percentParts(cpuPercent).value"
-      unit="%"
-    )
-      TrendChart(:series="cpuSparkSeries" :max="cpuSparkMax" :height="36" :width="300" :points="SPARK_POINTS")
-    StatCard(
-      :icon="MemoryStick"
-      :label="t('overview.memory')"
-      :meta="snapshot ? `${formatBytesDecimal(snapshot.memUsedBytes)} / ${formatBytesDecimal(snapshot.memTotalBytes)}` : undefined"
-      :value="percentParts(memPercent).value"
-      unit="%"
-      :footnote="memFootnote"
-    )
-      MeterBar(:value="memPercent" class="mt-3.5" :label="t('overview.memory')")
-    StatCard(
-      :icon="Database"
-      :label="t('overview.disk')"
-      :meta="rootFs ? `${formatBytesDecimal(rootFs.usedBytes)} / ${formatBytesDecimal(rootFs.totalBytes)}` : undefined"
-      :value="rootFs ? String(Math.round(diskPercent)) : '–'"
-      unit="%"
-      :value-class="diskHigh ? 'text-warning' : undefined"
-      :footnote="rootFs ? t('overview.free', { value: formatBytesDecimal(rootFs.availBytes) }) : undefined"
-    )
-      template(#label)
-        | {{ t('overview.disk') }}
-        |
-        span(class="font-mono") {{ rootFs?.mount ?? '/' }}
-      MeterBar(:value="diskPercent" class="mt-3.5" :bar-class="diskHigh ? 'bg-warning' : undefined" :label="t('overview.disk')")
-    StatCard(
-      :icon="ArrowDownUp"
-      :label="t('overview.network')"
-      :meta="networkDegraded ? t('overview.degraded') : undefined"
-      meta-class="text-caution"
-      :value="splitUnit(formatRateBinary(netTotalRate)).value"
-      :unit="splitUnit(formatRateBinary(netTotalRate)).unit"
-    )
-      TrendChart(:series="netSparkSeries" :max="netSparkMax" :height="36" :width="300" :points="SPARK_POINTS")
+  //- Processor (2 colonne)
+  section(
+    :aria-label="t('overview.processor')"
+    class="flex flex-col gap-[18px] rounded-xl border border-border bg-card px-6 py-[22px] min-[1100px]:col-span-2"
+  )
+    div(class="flex flex-wrap items-center gap-3")
+      h2(class="flex-1 text-15 font-semibold") {{ t('overview.processor') }}
+      FilterPills(v-model="cpuRange" :items="cpuRangeItems" :label="t('overview.timeRange')")
+    div(class="relative h-[180px]")
+      TrendChart(
+        :series="cpuSeries"
+        :max="100"
+        :height="180"
+        :points="cpuRangeValues.length >= 2 ? CHART_POINTS : HISTORY_POINTS"
+        :grid="4"
+        :label="t('overview.cpuChartLabel', { range: cpuRange, value: formatPercent(cpuPercent) })"
+      )
+      span(class="absolute top-0 right-0 font-mono text-2xs text-[#6e6e80]" aria-hidden="true") 100%
+      span(class="absolute top-[82px] right-0 font-mono text-2xs text-[#6e6e80]" aria-hidden="true") 50%
+    div(v-if="cores.length" class="flex flex-col gap-2")
+      span(class="text-xs font-medium text-muted-foreground") {{ t('overview.perCore') }}
+      CoreBars(:cores="cores")
 
-  //- Grafici CPU e memoria
-  div(class="flex flex-wrap gap-3.5")
-    section(
-      :aria-label="t('overview.processorHistory')"
-      class="flex min-w-0 flex-[2_1_520px] flex-col gap-4 rounded-lg border border-border bg-card px-5 pt-[18px] pb-5"
+  //- Needs attention
+  section(
+    :aria-label="t('overview.needsAttention')"
+    class="flex flex-col gap-2.5 rounded-xl border border-border bg-card px-6 py-[22px]"
+  )
+    div(class="mb-1 flex items-center gap-3")
+      h2(class="flex-1 text-15 font-semibold") {{ t('overview.needsAttention') }}
+      span(
+        v-if="attentionCount > 0"
+        class="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-destructive px-2 text-xs font-extrabold text-destructive-foreground"
+      ) {{ attentionCount }}
+    p(v-if="attentionCount === 0" class="text-13 text-muted-foreground") {{ t('overview.nothingToReview') }}
+    div(
+      v-for="unit in failedUnits"
+      :key="unit.name"
+      class="flex items-center gap-3 rounded-lg border border-destructive/15 bg-destructive/8 py-3 pr-2 pl-3.5"
     )
-      div(class="flex flex-wrap items-center gap-3")
-        h2(class="flex-1 text-15 font-bold") {{ t('overview.processorHistory') }}
-      div(class="flex gap-2.5")
-        div(class="relative h-[170px] min-w-0 flex-1 border-b border-l border-b-white/12 border-l-white/8")
-          TrendChart(
-            :series="cpuSeries"
-            :max="100"
-            :height="170"
-            :points="HISTORY_POINTS"
-            :grid="4"
-            :label="t('overview.cpuChartLabel', { value: formatPercent(cpuPercent) })"
-          )
-        div(class="-mt-1.5 flex h-[176px] flex-col justify-between font-mono text-2xs text-muted-foreground" aria-hidden="true")
-          span 100%
-          span 50%
-          span 0%
-      div(class="-mt-2 flex justify-between pr-10 font-mono text-2xs text-muted-foreground" aria-hidden="true")
-        span(v-for="label in xAxis" :key="label") {{ label }}
-      div(class="grid grid-cols-[repeat(auto-fill,minmax(min(150px,100%),1fr))] gap-x-[18px] gap-y-2.5")
-        div(v-for="core in cores" :key="core.id" class="flex flex-col gap-[5px]")
-          div(class="flex justify-between font-mono text-xs")
-            span(class="text-muted-foreground") {{ t('overview.core', { n: core.id + 1 }) }}
-            span {{ formatPercent(core.percent) }}
-          MeterBar(:value="core.percent" :height="4" :label="t('overview.core', { n: core.id + 1 })")
+      NebulaIcon(name="error" :size="18" class="text-destructive-icon")
+      span(class="flex min-w-0 flex-1 flex-col")
+        span(class="truncate font-mono text-13 font-semibold") {{ unit.name }}
+        span(class="text-xs text-[#c9a7a2]") {{ t('overview.unitFailed') }}
+      button(
+        type="button"
+        class="inline-flex size-10 items-center justify-center rounded-md text-subtle-foreground hover:bg-white/7 hover:text-white disabled:opacity-50"
+        :disabled="pendingNames.has(unit.name)"
+        :aria-label="t('overview.restartUnit', { name: unit.name })"
+        @click="daemonsStore.restart(unit.name)"
+      )
+        NebulaIcon(name="restart" :size="16")
+    div(
+      v-for="source in degradedSources"
+      :key="`${source.category}:${source.source}`"
+      class="flex items-center gap-3 rounded-lg border border-warning/15 bg-warning/7 px-3.5 py-3"
+    )
+      NebulaIcon(name="warning" :size="18" class="text-warning-text")
+      span(class="flex min-w-0 flex-1 flex-col")
+        span(class="truncate font-semibold") {{ t(`overview.sources.${source.source}`) }}
+        span(class="text-xs text-[#c9c2a0]") {{ t('overview.notReporting') }}
 
-    section(
-      :aria-label="t('overview.memorySwap')"
-      class="flex min-w-0 flex-[1_1_320px] flex-col gap-[18px] rounded-lg border border-border bg-card px-5 pt-[18px] pb-5"
-    )
-      h2(class="text-15 font-bold") {{ t('overview.memorySwap') }}
-      div(class="flex flex-col gap-2.5")
-        div(class="flex items-baseline justify-between")
-          span(class="text-group-foreground") {{ t('overview.ram') }}
-          span(class="font-mono text-13") {{ t('overview.totalValue', { value: formatBytesDecimal(snapshot?.memTotalBytes ?? 0) }) }}
-        div(class="flex h-3.5 gap-0.5 overflow-hidden rounded-[7px] bg-white/5" aria-hidden="true")
-          div(class="bg-primary-text" :style="{ width: `${memBreakdown?.usedPct ?? 0}%` }")
-          div(class="bg-idle" :style="{ width: `${memBreakdown?.cachePct ?? 0}%` }")
-        div(class="mt-1.5 flex flex-col")
-          div(class="flex items-center gap-2.5 border-b border-border py-2.5")
-            span(class="size-2.5 rounded-[3px] bg-primary-text" aria-hidden="true")
-            span(class="flex-1") {{ t('overview.inUse') }}
-            span(class="font-mono") {{ formatBytesDecimal(memBreakdown?.used ?? 0) }}
-          div(class="flex items-center gap-2.5 border-b border-border py-2.5")
-            span(class="size-2.5 rounded-[3px] bg-idle" aria-hidden="true")
-            span(class="flex-1") {{ t('overview.cacheBuffers') }}
-            span(class="font-mono") {{ formatBytesDecimal(memBreakdown?.cache ?? 0) }}
-          div(class="flex items-center gap-2.5 py-2.5")
-            span(class="size-2.5 rounded-[3px] border border-white/25 bg-white/12" aria-hidden="true")
-            span(class="flex-1") {{ t('overview.freeLabel') }}
-            span(class="font-mono") {{ formatBytesDecimal(memBreakdown?.free ?? 0) }}
-      div(class="flex flex-col gap-2.5 border-t border-white/8 pt-4")
-        div(class="flex items-baseline justify-between")
-          span(class="text-group-foreground") {{ t('overview.swap') }}
-          span(class="font-mono text-13") {{ formatBytesDecimal(snapshot?.swapUsedBytes ?? 0) }} / {{ formatBytesDecimal(snapshot?.swapTotalBytes ?? 0) }}
-        MeterBar(:value="snapshot?.swapUsedPercent ?? 0" :label="t('overview.swap')")
+  //- Memory
+  section(
+    :aria-label="t('overview.memory')"
+    class="flex flex-col gap-[18px] rounded-xl border border-border bg-card px-6 py-[22px]"
+  )
+    h2(class="text-15 font-semibold") {{ t('overview.memory') }}
+    div(class="flex h-3 gap-[3px] overflow-hidden rounded-full" aria-hidden="true")
+      div(class="rounded-full bg-memory" :style="{ width: `${memBreakdown?.usedPct ?? 0}%` }")
+      div(class="rounded-full bg-memory/25" :style="{ width: `${memBreakdown?.cachePct ?? 0}%` }")
+      div(class="flex-1 rounded-full bg-white/7")
+    div(class="flex flex-col gap-3")
+      div(class="flex items-center gap-2.5")
+        span(class="size-2.5 rounded-[4px] bg-memory" aria-hidden="true")
+        span(class="flex-1 text-subtle-foreground") {{ t('overview.inUse') }}
+        span(class="font-mono") {{ formatBytesDecimal(memBreakdown?.used ?? 0) }}
+      div(class="flex items-center gap-2.5")
+        span(class="size-2.5 rounded-[4px] bg-memory/25" aria-hidden="true")
+        span(class="flex-1 text-subtle-foreground") {{ t('overview.cacheBuffers') }}
+        span(class="font-mono") {{ formatBytesDecimal(memBreakdown?.cache ?? 0) }}
+      div(class="flex items-center gap-2.5")
+        span(class="size-2.5 rounded-[4px] bg-white/12" aria-hidden="true")
+        span(class="flex-1 text-subtle-foreground") {{ t('overview.freeLabel') }}
+        span(class="font-mono") {{ formatBytesDecimal(memBreakdown?.free ?? 0) }}
+    div(class="mt-auto flex items-center gap-3 rounded-lg bg-muted px-4 py-3.5")
+      span(class="flex flex-1 flex-col gap-0.5")
+        span(class="font-semibold") {{ t('overview.swap') }}
         span(class="text-xs text-muted-foreground")
           | {{ (snapshot?.swapUsedBytes ?? 0) > 0 ? t('overview.swapInUse', { value: formatPercent(snapshot?.swapUsedPercent ?? 0) }) : t('overview.swapNotInUse') }}
-      div(class="mt-auto")
-        TrendChart(
-          :series="memSeries"
-          :max="100"
-          :height="64"
-          :width="300"
-          :points="HISTORY_POINTS"
-          :label="t('overview.memChartLabel', { value: formatPercent(memPercent) })"
-        )
+      span(class="font-mono text-[#b4b4c2]") {{ formatBytesDecimal(snapshot?.swapUsedBytes ?? 0) }} / {{ formatBytesDecimal(snapshot?.swapTotalBytes ?? 0) }}
 
-  //- Rete e disco
-  div(class="grid grid-cols-[repeat(auto-fit,minmax(min(420px,100%),1fr))] gap-3.5")
-    section(
-      :aria-label="t('overview.network')"
-      class="flex flex-col gap-3.5 rounded-lg border border-border bg-card px-5 pt-[18px] pb-5"
+  //- Network
+  section(
+    :aria-label="t('overview.network')"
+    class="flex flex-col gap-3.5 rounded-xl border border-border bg-card px-6 py-[22px]"
+  )
+    div(class="flex items-center gap-3")
+      h2(class="flex-1 text-15 font-semibold") {{ t('overview.network') }}
+      span(class="font-mono text-xs text-muted-foreground") {{ t('overview.scale', { value: formatRateBinary(netMaxRate) }) }}
+    TrendChart(:series="netSeries" :max="netMaxRate" :height="110" :points="HISTORY_POINTS" :label="t('overview.netChartLabel')")
+    div(class="flex gap-2.5")
+      div(class="flex flex-1 flex-col gap-0.5 rounded-[14px] bg-muted px-3.5 py-3")
+        span(class="flex items-center gap-1.5 text-xs text-muted-foreground")
+          span(class="h-[3px] w-2 rounded-[2px] bg-success" aria-hidden="true")
+          | {{ t('overview.download') }}
+        span(class="font-mono font-semibold") {{ formatRateBinary(snapshot?.netRxRate ?? 0) }}
+      div(class="flex flex-1 flex-col gap-0.5 rounded-[14px] bg-muted px-3.5 py-3")
+        span(class="flex items-center gap-1.5 text-xs text-muted-foreground")
+          span(class="h-[3px] w-2 rounded-[2px] bg-caution" aria-hidden="true")
+          | {{ t('overview.upload') }}
+        span(class="font-mono font-semibold") {{ formatRateBinary(snapshot?.netTxRate ?? 0) }}
+
+  //- Disk activity
+  section(
+    :aria-label="t('overview.diskActivity')"
+    class="flex flex-col gap-3.5 rounded-xl border border-border bg-card px-6 py-[22px]"
+  )
+    div(class="flex items-center gap-3")
+      h2(class="flex-1 text-15 font-semibold") {{ t('overview.diskActivity') }}
+      span(class="font-mono text-xs text-muted-foreground") {{ t('overview.scale', { value: formatRateBinary(diskMaxRate) }) }}
+    TrendChart(:series="diskSeries" :max="diskMaxRate" :height="110" :points="HISTORY_POINTS" :label="t('overview.diskChartLabel')")
+    div(class="flex gap-2.5")
+      div(class="flex flex-1 flex-col gap-0.5 rounded-[14px] bg-muted px-3.5 py-3")
+        span(class="flex items-center gap-1.5 text-xs text-muted-foreground")
+          span(class="h-[3px] w-2 rounded-[2px] bg-primary-text" aria-hidden="true")
+          | {{ t('overview.read') }}
+        span(class="font-mono font-semibold") {{ formatRateBinary(snapshot?.diskReadRate ?? 0) }}
+      div(class="flex flex-1 flex-col gap-0.5 rounded-[14px] bg-muted px-3.5 py-3")
+        span(class="flex items-center gap-1.5 text-xs text-muted-foreground")
+          span(class="h-[3px] w-2 rounded-[2px] bg-caution" aria-hidden="true")
+          | {{ t('overview.write') }}
+        span(class="font-mono font-semibold") {{ formatRateBinary(snapshot?.diskWriteRate ?? 0) }}
+
+  //- Top processes (2 colonne)
+  section(
+    :aria-label="t('overview.topProcesses')"
+    class="flex flex-col gap-1.5 rounded-xl border border-border bg-card px-6 py-[22px] min-[1100px]:col-span-2"
+  )
+    div(class="mb-2 flex items-center gap-3")
+      h2(class="flex-1 text-15 font-semibold") {{ t('overview.topProcesses') }}
+      RouterLink(to="/processes" class="text-13 font-semibold text-primary-text hover:text-white") {{ t('overview.viewAll') }}
+    p(v-if="topProcesses.length === 0" class="text-13 text-muted-foreground") {{ t('overview.noProcesses') }}
+    div(v-for="p in topProcesses" :key="p.pid" class="flex flex-col gap-1.5 py-2")
+      div(class="flex items-center gap-2.5")
+        span(class="min-w-0 flex-1 truncate font-medium") {{ p.name }}
+        span(class="font-mono text-xs text-muted-foreground") {{ p.pid }}
+        span(class="w-[52px] text-right font-mono font-semibold") {{ formatPercent(p.cpuPercent) }}
+      div(class="h-1 rounded-full bg-white/5" aria-hidden="true")
+        div(class="h-full rounded-full bg-primary-text" :style="{ width: `${(p.cpuPercent / topCpuMax) * 100}%` }")
+
+  //- Containers
+  section(
+    :aria-label="t('overview.containers')"
+    class="flex flex-col gap-2.5 rounded-xl border border-border bg-card px-6 py-[22px]"
+  )
+    div(class="mb-1 flex items-center gap-3")
+      h2(class="flex-1 text-15 font-semibold") {{ t('overview.containers') }}
+      RouterLink(to="/containers" class="text-13 font-semibold text-primary-text hover:text-white") {{ t('overview.open') }}
+    p(v-if="!dockerConnected" class="text-13 text-muted-foreground") {{ t('overview.dockerUnavailable') }}
+    p(v-else-if="overviewContainers.length === 0" class="text-13 text-muted-foreground") {{ t('overview.noContainers') }}
+    div(
+      v-for="c in overviewContainers"
+      :key="c.id"
+      class="flex items-center gap-3 rounded-lg px-3.5 py-3"
+      :class="c.status === 'running' ? 'border border-success/15 bg-success/7' : 'bg-muted'"
     )
-      div(class="flex flex-wrap items-center gap-4")
-        h2(class="flex-1 text-15 font-bold") {{ t('overview.network') }}
-        ChartLegendValue(:label="t('overview.down')" :value="formatRateBinary(snapshot?.netRxRate ?? 0)" color-class="bg-chart-1")
-        ChartLegendValue(:label="t('overview.up')" :value="formatRateBinary(snapshot?.netTxRate ?? 0)" color-class="bg-chart-2")
-      div(class="border-b border-white/12")
-        TrendChart(:series="netSeries" :max="netMaxRate" :height="130" :points="HISTORY_POINTS" :grid="3" :label="t('overview.netChartLabel')")
-      div(class="flex justify-between font-mono text-2xs text-muted-foreground")
-        span 60 s
-        span {{ t('overview.scale', { value: formatRateBinary(netMaxRate) }) }}
-        span {{ t('overview.now') }}
+      span(
+        class="inline-flex size-9 shrink-0 items-center justify-center rounded-[11px]"
+        :class="c.status === 'running' ? 'bg-success/15 text-success' : 'bg-white/6 text-muted-foreground'"
+      )
+        NebulaIcon(name="containers" :size="18")
+      span(class="flex min-w-0 flex-1 flex-col")
+        span(class="truncate font-semibold") {{ c.name }}
+        span(class="truncate font-mono text-xs text-muted-foreground") {{ c.image }}
+      span(v-if="c.status === 'running'" class="text-xs font-bold text-success") {{ t('overview.containerStatus.running') }}
+      button(
+        v-else
+        type="button"
+        class="inline-flex size-10 items-center justify-center rounded-md text-success hover:bg-white/7 disabled:opacity-50"
+        :disabled="dockerStore.pendingIds.has(c.id)"
+        :aria-label="t('overview.startContainer', { name: c.name })"
+        @click="dockerStore.start(c.id)"
+      )
+        NebulaIcon(name="start" :size="16")
 
-    section(
-      :aria-label="t('overview.diskActivity')"
-      class="flex flex-col gap-3.5 rounded-lg border border-border bg-card px-5 pt-[18px] pb-5"
+  //- Sensori e file system: dati esistenti, non presenti nell'anteprima
+  section(
+    :aria-label="t('overview.sensors')"
+    class="flex flex-col gap-2.5 rounded-xl border border-border bg-card px-6 py-[22px]"
+  )
+    h2(class="mb-1 text-15 font-semibold") {{ t('overview.sensors') }}
+    i18n-t(
+      v-if="sensorsUnavailable"
+      keypath="dashboard.sensorsUnavailable"
+      tag="p"
+      class="text-13 text-muted-foreground"
     )
-      div(class="flex flex-wrap items-center gap-4")
-        h2(class="flex-1 text-15 font-bold") {{ t('overview.diskActivity') }}
-        ChartLegendValue(:label="t('overview.read')" :value="formatRateBinary(snapshot?.diskReadRate ?? 0)" color-class="bg-chart-1")
-        ChartLegendValue(:label="t('overview.write')" :value="formatRateBinary(snapshot?.diskWriteRate ?? 0)" color-class="bg-chart-2")
-      div(class="border-b border-white/12")
-        TrendChart(:series="diskSeries" :max="diskMaxRate" :height="130" :points="HISTORY_POINTS" :grid="3" :label="t('overview.diskChartLabel')")
-      div(class="flex justify-between font-mono text-2xs text-muted-foreground")
-        span 60 s
-        span {{ t('overview.scale', { value: formatRateBinary(diskMaxRate) }) }}
-        span {{ t('overview.now') }}
+      template(#lmSensors)
+        code(class="font-mono text-foreground") lm-sensors
+      template(#nvidiaSmi)
+        code(class="font-mono text-foreground") nvidia-smi
+    template(v-else)
+      div(class="flex items-center gap-3 rounded-lg bg-muted px-3.5 py-3")
+        Thermometer(class="size-[18px] text-muted-foreground" :stroke-width="1.5" aria-hidden="true")
+        span(class="flex-1") {{ t('dashboard.cpu') }}
+        span(class="font-mono") {{ formatTemp(sensors.cpuTempC) }}
+        span(class="font-mono text-xs text-muted-foreground") {{ t('dashboard.avg60s', { value: formatTemp(cpuTempAvg) }) }}
+      div(class="flex items-center gap-3 rounded-lg bg-muted px-3.5 py-3")
+        Thermometer(class="size-[18px] text-muted-foreground" :stroke-width="1.5" aria-hidden="true")
+        span(class="flex-1") {{ t('dashboard.gpu') }}
+        span(class="font-mono") {{ formatTemp(sensors.gpuTempC) }}
+        span(class="font-mono text-xs text-muted-foreground") {{ t('dashboard.avg60s', { value: formatTemp(gpuTempAvg) }) }}
+      div(class="flex items-center gap-3 rounded-lg bg-muted px-3.5 py-3")
+        Zap(class="size-[18px] text-muted-foreground" :stroke-width="1.5" aria-hidden="true")
+        span(class="flex-1") {{ t('dashboard.cpu') }}
+        span(class="font-mono") {{ formatWatts(sensors.cpuPowerW) }}
+        span(class="font-mono text-xs text-muted-foreground") {{ t('dashboard.avg60s', { value: formatWatts(cpuPowerAvg) }) }}
+      div(class="flex items-center gap-3 rounded-lg bg-muted px-3.5 py-3")
+        Zap(class="size-[18px] text-muted-foreground" :stroke-width="1.5" aria-hidden="true")
+        span(class="flex-1") {{ t('dashboard.gpu') }}
+        span(class="font-mono") {{ formatWatts(sensors.gpuPowerW) }}
+        span(class="font-mono text-xs text-muted-foreground") {{ t('dashboard.avg60s', { value: formatWatts(gpuPowerAvg) }) }}
 
-  //- Liste
-  div(class="grid grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))] gap-3.5")
-    section(:aria-label="t('overview.topProcesses')" class="overflow-hidden rounded-lg border border-border bg-card")
-      div(class="flex items-center px-5 pt-4 pb-2.5")
-        h2(class="flex-1 text-15 font-bold") {{ t('overview.topProcesses') }}
-        RouterLink(to="/processes" class="text-13 font-semibold text-primary-text hover:text-[#c6dcf7]") {{ t('overview.allProcesses', { n: processes.length }) }}
-      div(v-if="topProcesses.length === 0" class="border-t border-border px-5 py-4 text-13 text-muted-foreground") {{ t('overview.noProcesses') }}
-      div(
-        v-for="p in topProcesses"
-        :key="p.pid"
-        class="flex items-center gap-3 border-t border-border px-5 py-[11px]"
-      )
-        span(class="inline-flex size-7 shrink-0 items-center justify-center rounded-[7px] bg-white/8 font-mono text-xs font-semibold" aria-hidden="true") {{ initials(p.name) }}
-        div(class="flex min-w-0 flex-1 flex-col")
-          span(class="truncate font-semibold") {{ p.name }}
-          span(class="font-mono text-xs text-muted-foreground") {{ t('overview.pid', { pid: p.pid }) }}
-        span(class="font-mono font-semibold" :class="p.cpuPercent >= 15 ? 'text-caution' : undefined") {{ formatPercent(p.cpuPercent) }}
-
-    section(:aria-label="t('overview.containers')" class="overflow-hidden rounded-lg border border-border bg-card")
-      div(class="flex items-center px-5 pt-4 pb-2.5")
-        h2(class="flex-1 text-15 font-bold") {{ t('overview.containers') }}
-        RouterLink(to="/docker" class="text-13 font-semibold text-primary-text hover:text-[#c6dcf7]") {{ t('overview.openDocker') }}
-      div(v-if="!dockerConnected" class="border-t border-border px-5 py-4 text-13 text-muted-foreground") {{ t('overview.dockerUnavailable') }}
-      div(v-else-if="overviewContainers.length === 0" class="border-t border-border px-5 py-4 text-13 text-muted-foreground") {{ t('overview.noContainers') }}
-      div(
-        v-for="c in overviewContainers"
-        :key="c.id"
-        class="flex items-center gap-3 border-t border-border px-5 py-[13px]"
-      )
-        StatusDot(:tone="containerTone(c.status)")
-        div(class="flex min-w-0 flex-1 flex-col")
-          span(class="truncate font-semibold") {{ c.name }}
-          span(class="truncate font-mono text-xs text-muted-foreground") {{ c.image }}
-        span(
-          class="text-xs font-semibold"
-          :class="c.status === 'running' ? 'text-success' : 'text-muted-foreground'"
-        ) {{ t(`overview.containerStatus.${c.status}`) }}
-
-    section(:aria-label="t('overview.needsAttention')" class="overflow-hidden rounded-lg border border-border bg-card")
-      div(class="flex items-center px-5 pt-4 pb-2.5")
-        h2(class="flex-1 text-15 font-bold") {{ t('overview.needsAttention') }}
-        RouterLink(to="/services" class="text-13 font-semibold text-primary-text hover:text-[#c6dcf7]") {{ t('overview.services') }}
-      div(
-        v-if="failedUnits.length === 0 && degradedSources.length === 0"
-        class="border-t border-border px-5 py-4 text-13 text-muted-foreground"
-      ) {{ t('overview.nothingToReview') }}
-      div(
-        v-for="unit in failedUnits"
-        :key="unit.name"
-        class="flex items-center gap-3 border-t border-border py-[13px] pr-3 pl-5"
-      )
-        StatusDot(tone="failed")
-        div(class="flex min-w-0 flex-1 flex-col")
-          span(class="truncate font-mono text-13 font-semibold") {{ unit.name }}
-          span(class="text-xs text-muted-foreground") {{ t('overview.unitFailed') }}
-        Button(
-          variant="ghost"
-          size="icon"
-          :disabled="pendingNames.has(unit.name)"
-          :aria-label="t('overview.restartUnit', { name: unit.name })"
-          @click="daemonsStore.restart(unit.name)"
-        )
-          RotateCcw(class="size-4" aria-hidden="true")
-      div(
-        v-for="source in degradedSources"
-        :key="`${source.category}:${source.source}`"
-        class="flex items-center gap-3 border-t border-border px-5 py-[13px]"
-      )
-        StatusDot(tone="warning")
-        div(class="flex min-w-0 flex-1 flex-col")
-          span(class="truncate font-semibold") {{ t(`overview.sources.${source.source}`) }}
-          span(class="text-xs text-muted-foreground") {{ t('overview.sourceDegraded') }}
-
-  //- Sensori e file system (dati esistenti, fuori dalle anteprime)
-  div(class="grid grid-cols-[repeat(auto-fit,minmax(min(420px,100%),1fr))] gap-3.5")
-    BoxedList(:title="t('overview.sensors')")
-      i18n-t(
-        v-if="sensorsUnavailable"
-        keypath="dashboard.sensorsUnavailable"
-        tag="div"
-        class="px-[18px] py-4 text-13 text-muted-foreground"
-      )
-        template(#lmSensors)
-          code(class="font-mono text-foreground") lm-sensors
-        template(#nvidiaSmi)
-          code(class="font-mono text-foreground") nvidia-smi
-      template(v-else)
-        BoxedListRow(:title="`${t('dashboard.cpu')} · ${formatTemp(sensors.cpuTempC)}`" :subtitle="t('dashboard.avg60s', { value: formatTemp(cpuTempAvg) })")
-          template(#prefix)
-            Thermometer(class="size-[18px] text-muted-foreground" aria-hidden="true")
-        BoxedListRow(:title="`${t('dashboard.gpu')} · ${formatTemp(sensors.gpuTempC)}`" :subtitle="t('dashboard.avg60s', { value: formatTemp(gpuTempAvg) })")
-          template(#prefix)
-            Thermometer(class="size-[18px] text-muted-foreground" aria-hidden="true")
-        BoxedListRow(:title="`${t('dashboard.cpu')} · ${formatWatts(sensors.cpuPowerW)}`" :subtitle="t('dashboard.avg60s', { value: formatWatts(cpuPowerAvg) })")
-          template(#prefix)
-            Zap(class="size-[18px] text-muted-foreground" aria-hidden="true")
-        BoxedListRow(:title="`${t('dashboard.gpu')} · ${formatWatts(sensors.gpuPowerW)}`" :subtitle="t('dashboard.avg60s', { value: formatWatts(gpuPowerAvg) })")
-          template(#prefix)
-            Zap(class="size-[18px] text-muted-foreground" aria-hidden="true")
-
-    BoxedList(:title="t('overview.storage')")
-      div(v-if="fsSorted.length === 0" class="px-[18px] py-4 text-13 text-muted-foreground") {{ t('dashboard.fsEmpty') }}
-      BoxedListRow(
-        v-for="fs in fsSorted"
-        :key="fs.mount"
-        :title="fs.mount"
-        mono
-        :subtitle="t('overview.fsUsage', { used: formatBytesDecimal(fs.usedBytes), total: formatBytesDecimal(fs.totalBytes), fsType: fs.fsType })"
-      )
-        template(#prefix)
-          HardDrive(class="size-[18px] text-muted-foreground" aria-hidden="true")
-        template(#suffix)
-          div(class="flex w-32 items-center gap-2.5")
-            MeterBar(:value="fs.usedPercent" :height="6" :bar-class="fsTone(fs.usedPercent)" :label="fs.mount")
-            span(class="w-10 text-right font-mono text-xs" :class="fs.usedPercent > 70 ? 'text-warning' : 'text-muted-foreground'") {{ Math.round(fs.usedPercent) }}%
+  section(
+    :aria-label="t('overview.storage')"
+    class="flex flex-col gap-2.5 rounded-xl border border-border bg-card px-6 py-[22px] min-[1100px]:col-span-2"
+  )
+    h2(class="mb-1 text-15 font-semibold") {{ t('overview.storage') }}
+    p(v-if="fsSorted.length === 0" class="text-13 text-muted-foreground") {{ t('dashboard.fsEmpty') }}
+    div(v-for="fs in fsSorted" :key="fs.mount" class="flex items-center gap-3 rounded-lg bg-muted px-3.5 py-3")
+      HardDrive(class="size-[18px] shrink-0 text-muted-foreground" :stroke-width="1.5" aria-hidden="true")
+      span(class="flex min-w-0 flex-1 flex-col")
+        span(class="truncate font-mono text-13 font-semibold") {{ fs.mount }}
+        span(class="truncate text-xs text-muted-foreground") {{ t('overview.fsUsage', { used: formatBytesDecimal(fs.usedBytes), total: formatBytesDecimal(fs.totalBytes), fsType: fs.fsType }) }}
+      div(class="flex w-36 items-center gap-2.5")
+        div(class="h-1.5 flex-1 overflow-hidden rounded-full bg-white/7" role="meter" :aria-label="fs.mount" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(fs.usedPercent)")
+          div(class="h-full rounded-full" :class="fsTone(fs.usedPercent)" :style="{ width: `${Math.min(100, fs.usedPercent)}%` }")
+        span(class="w-10 text-right font-mono text-xs" :class="fs.usedPercent > 70 ? 'text-caution' : 'text-muted-foreground'") {{ Math.round(fs.usedPercent) }}%
 </template>

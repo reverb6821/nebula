@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Box, FileText, Play, RotateCcw, Square, Trash2 } from '@lucide/vue'
 import type { DockerContainer } from '@/types/docker'
-import { Button } from '@/components/ui/button'
-import { StatusBadge } from '@/components/shared'
+import { StatusPill } from '@/components/shared'
+import { NebulaIcon } from '@/components/brand'
 
-// Card container (source/Docker.dc.html): icona colorata per stato, nome,
-// immagine mono, badge stato; footer con Logs e azioni icona.
+// Card container (source/Docker.dc.html): icona 44px su superficie di
+// stato, nome 16px, immagine mono, badge; vassoio con Logs e azioni.
+// In esecuzione: contorno verde tenue.
 const props = defineProps<{
   container: DockerContainer
   pending: boolean
@@ -25,64 +25,70 @@ const { t } = useI18n()
 
 const running = computed(() => props.container.status === 'running')
 const statusLabel = computed(() => t(`overview.containerStatus.${props.container.status}`))
+
+const iconButton = 'inline-flex size-10 shrink-0 items-center justify-center rounded-md text-subtle-foreground transition-colors hover:bg-white/7 hover:text-white disabled:opacity-50'
 </script>
 
 <template lang="pug">
-article(class="flex flex-col gap-3.5 rounded-lg border border-border bg-card p-[18px]")
-  div(class="flex items-start gap-3")
+article(
+  class="flex flex-col gap-4 rounded-xl border border-border bg-card p-5"
+  :class="running ? 'shadow-[inset_0_0_0_1px_rgb(126_226_168/0.18)]' : ''"
+)
+  div(class="flex items-start gap-3.5")
     span(
-      class="inline-flex size-10 shrink-0 items-center justify-center rounded-[10px]"
-      :class="running ? 'bg-success/12 text-success' : 'bg-white/7 text-group-foreground'"
-      aria-hidden="true"
+      class="inline-flex size-11 shrink-0 items-center justify-center rounded-[14px]"
+      :class="running ? 'bg-success/12 text-success' : 'bg-white/5 text-muted-foreground'"
     )
-      Box(class="size-5")
+      NebulaIcon(name="containers" :size="20")
     div(class="flex min-w-0 flex-1 flex-col gap-[3px]")
-      h3(class="truncate text-15 font-bold") {{ container.name }}
+      h3(class="truncate text-base font-semibold") {{ container.name }}
       span(class="truncate font-mono text-xs text-muted-foreground" :title="container.image") {{ container.image }}
-    StatusBadge(
+    StatusPill(
       :tone="running ? 'running' : container.status === 'dead' ? 'failed' : 'exited'"
       :label="statusLabel"
-      class="px-[9px] py-[3px]"
+      class="px-2.5 py-1"
     )
-  div(class="flex gap-1 border-t border-border pt-3")
-    Button(variant="secondary" class="min-h-9 bg-white/7 px-3" @click="emit('logs')")
-      FileText(class="size-[15px]" aria-hidden="true")
+  div(class="flex items-center gap-1 rounded-[14px] bg-muted p-1.5")
+    button(
+      type="button"
+      class="inline-flex min-h-9 items-center gap-2 rounded-md px-3 text-sm font-semibold hover:bg-white/7"
+      @click="emit('logs')"
+    )
+      NebulaIcon(name="logs" :size="16")
       | {{ t('docker.logs') }}
-    div(class="flex-1")
-    Button(
+    span(class="flex-1")
+    button(
       v-if="running"
-      variant="ghost"
-      size="icon"
+      type="button"
+      :class="iconButton"
       :disabled="pending"
       :aria-label="t('docker.stopContainer', { name: container.name })"
       @click="emit('stop')"
     )
-      Square(class="size-4" aria-hidden="true")
-    Button(
+      NebulaIcon(name="stop" :size="16")
+    button(
       v-else
-      variant="ghost"
-      size="icon"
-      class="text-success hover:text-success"
+      type="button"
+      :class="[iconButton, 'text-success hover:text-success']"
       :disabled="pending"
       :aria-label="t('docker.startContainer', { name: container.name })"
       @click="emit('start')"
     )
-      Play(class="size-4" aria-hidden="true")
-    Button(
-      variant="ghost"
-      size="icon"
+      NebulaIcon(name="start" :size="16")
+    button(
+      type="button"
+      :class="iconButton"
       :disabled="pending"
       :aria-label="t('docker.restartContainer', { name: container.name })"
       @click="emit('restart')"
     )
-      RotateCcw(class="size-4" :class="{ 'animate-spin': pending }" aria-hidden="true")
-    Button(
-      variant="ghost"
-      size="icon"
-      class="text-destructive-text hover:text-destructive-text"
+      NebulaIcon(name="restart" :size="16" :class="{ 'animate-spin': pending }")
+    button(
+      type="button"
+      :class="[iconButton, 'text-destructive-icon hover:text-destructive-icon']"
       :disabled="pending"
       :aria-label="t('docker.removeContainer', { name: container.name })"
       @click="emit('remove')"
     )
-      Trash2(class="size-4" aria-hidden="true")
+      NebulaIcon(name="delete" :size="16")
 </template>

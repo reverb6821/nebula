@@ -10,18 +10,24 @@ export interface SystemSummary {
   user: string
   uptimeSeconds: number
   load1: number
+  load5: number
+  load15: number
 }
 
 export function parseSystemSummary(stdout: string): SystemSummary | null {
   const [userRaw, uptimeRaw, loadRaw] = stdout.split(DELIM)
   const user = (userRaw ?? '').trim()
   const uptimeSeconds = Number.parseFloat((uptimeRaw ?? '').trim().split(/\s+/)[0] ?? '')
-  const load1 = Number.parseFloat((loadRaw ?? '').trim().split(/\s+/)[0] ?? '')
+  // /proc/loadavg: "1.51 1.48 1.37 2/1234 5678"
+  const [load1, load5, load15] = (loadRaw ?? '').trim().split(/\s+/).map((v) => Number.parseFloat(v))
   if (!user && Number.isNaN(uptimeSeconds)) return null
+  const orZero = (value: number | undefined) => (value === undefined || Number.isNaN(value) ? 0 : value)
   return {
     user,
-    uptimeSeconds: Number.isNaN(uptimeSeconds) ? 0 : uptimeSeconds,
-    load1: Number.isNaN(load1) ? 0 : load1,
+    uptimeSeconds: orZero(uptimeSeconds),
+    load1: orZero(load1),
+    load5: orZero(load5),
+    load15: orZero(load15),
   }
 }
 

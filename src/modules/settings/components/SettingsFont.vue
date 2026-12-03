@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { PrefGroup } from '@/components/shared'
 import { useSettingsStore, type FontFamily } from '@/modules/settings/store'
 
 // Righe radio con anteprima "Aa" nel font (gruppo Font del design).
@@ -23,27 +24,27 @@ function onChange(value: unknown) {
 </script>
 
 <template lang="pug">
-section(:aria-labelledby="groupId" class="flex flex-col gap-2.5")
-  h2(:id="groupId" class="pl-1 text-sm font-bold text-group-foreground") {{ t('settings.sectionFont') }}
+PrefGroup(:title="t('settings.sectionFont')")
   RadioGroup(
     :model-value="settings.state.fontFamily"
-    :aria-labelledby="groupId"
-    class="gap-0 overflow-hidden rounded-lg border border-border bg-card [&>*+*]:border-t [&>*+*]:border-border"
+    :aria-label="t('settings.sectionFont')"
+    class="gap-1"
     @update:model-value="onChange"
   )
     label(
       v-for="option in options"
       :key="option.value"
       :for="`${groupId}-${option.value}`"
-      class="flex min-h-[60px] cursor-pointer items-center gap-4 px-4 py-3 hover:bg-white/3"
+      class="flex min-h-16 cursor-pointer items-center gap-3.5 rounded-lg px-3.5 py-3 transition-colors"
+      :class="settings.state.fontFamily === option.value ? 'bg-primary/12' : 'hover:bg-white/3'"
     )
       RadioGroupItem(
         :id="`${groupId}-${option.value}`"
         :value="option.value"
-        class="size-[22px] border-2 border-white/25 bg-transparent data-[state=checked]:border-primary-text [&_svg]:size-2.5 [&_svg]:fill-primary-text [&_svg]:stroke-primary-text"
+        class="size-[22px] border-2 border-white/20 bg-transparent data-[state=checked]:border-primary [&_svg]:size-2.5 [&_svg]:fill-primary [&_svg]:stroke-primary"
       )
       span(class="flex flex-1 flex-col gap-0.5")
         span(class="font-medium") {{ option.label }}
         span(class="text-13 text-muted-foreground") {{ option.hint }}
-      span(class="text-xl text-group-foreground" :style="{ fontFamily: option.previewFont }" aria-hidden="true") Aa
+      span(class="text-[1.375rem] text-subtle-foreground" :style="{ fontFamily: option.previewFont }" aria-hidden="true") Aa
 </template>
