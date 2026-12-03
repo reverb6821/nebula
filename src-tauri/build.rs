@@ -7,6 +7,7 @@ fn main() {
             "run_cmd",
             "run_program",
             "spawn_stream",
+            "spawn_program",
             "stop_stream",
             "read_system_stats",
         ]),

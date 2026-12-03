@@ -83,7 +83,27 @@ export async function spawnStream(cmd: string, handlers: StreamHandlers): Promis
     console.debug('[native mock] spawnStream:', cmd)
     return { id: -1, stop: async () => {} }
   }
+  return startStream(handlers, (onEvent) => invoke<number>('spawn_stream', { cmd, onEvent }))
+}
 
+// Come spawnStream, ma senza shell (stesso contratto di runProgram): per
+// gli stream con argomenti che vengono da dati, es. `docker logs --follow <id>`.
+export async function spawnProgramStream(
+  program: string,
+  args: string[],
+  handlers: StreamHandlers,
+): Promise<CmdStream> {
+  if (!isTauri()) {
+    console.debug('[native mock] spawnProgramStream:', program, args)
+    return { id: -1, stop: async () => {} }
+  }
+  return startStream(handlers, (onEvent) => invoke<number>('spawn_program', { program, args, onEvent }))
+}
+
+async function startStream(
+  handlers: StreamHandlers,
+  spawn: (onEvent: Channel<StreamEvent>) => Promise<number>,
+): Promise<CmdStream> {
   // Dopo stop() eventuali messaggi gia' in coda vanno ignorati.
   let stopped = false
   const onEvent = new Channel<StreamEvent>()
@@ -103,7 +123,7 @@ export async function spawnStream(cmd: string, handlers: StreamHandlers): Promis
     }
   }
 
-  const id = await invoke<number>('spawn_stream', { cmd, onEvent })
+  const id = await spawn(onEvent)
 
   return {
     id,

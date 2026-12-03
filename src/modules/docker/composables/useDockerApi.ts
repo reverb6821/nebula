@@ -1,4 +1,4 @@
-import { runCmd, runProgram } from '@/composables/useNativeCmd'
+import { runCmd, runProgram, spawnProgramStream, type CmdStream } from '@/composables/useNativeCmd'
 import { isWindows } from '@/lib/platform'
 import type {
   DockerImage,
@@ -248,26 +248,43 @@ export async function removeContainer(id: string, force = true): Promise<void> {
 }
 
 // ─── Logs ─────────────────────────────────────────────────────────────────────
-// execCommand non supporta 2>&1 — leggiamo stdout e stderr separatamente
-// e li uniamo, preservando i timestamp per l'ordinamento
+// Un solo processo `docker logs --follow` per il container aperto, invece di
+// rilanciare `docker logs --tail` ogni 2s. stdout e stderr arrivano separati
+// (docker logs scrive anche su stderr): si uniscono e si riordinano per
+// timestamp (format: 2024-01-01T...).
 
-export async function fetchLogs(id: string, tail = 200): Promise<string[]> {
-  // stderr separato: docker logs scrive su stderr per default
-  const { stdout, stderr } = await runProgram('docker', [
-    'logs', '--tail', assertTail(tail), '--timestamps', assertContainerRef(id),
-  ])
+const LOG_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z/
 
-  // Unisci stdout + stderr e riordina per timestamp (format: 2024-01-01T...)
-  const lines = [...stdout.split('\n'), ...stderr.split('\n')]
-    .filter(Boolean)
-    .sort((a, b) => {
-      // Prova a estrarre il timestamp ISO dalla riga
-      const tsA = a.match(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z/)?.[0] ?? ''
-      const tsB = b.match(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z/)?.[0] ?? ''
-      return tsA.localeCompare(tsB)
-    })
+function byTimestamp(a: string, b: string): number {
+  const tsA = a.match(LOG_TIMESTAMP_RE)?.[0] ?? ''
+  const tsB = b.match(LOG_TIMESTAMP_RE)?.[0] ?? ''
+  return tsA.localeCompare(tsB)
+}
 
-  return lines
+// Aggiunge le nuove righe, riordina per timestamp e tiene le ultime `limit`.
+export function mergeLogLines(current: string[], incoming: string[], limit: number): string[] {
+  return [...current, ...incoming].sort(byTimestamp).slice(-limit)
+}
+
+export async function followLogs(
+  id: string,
+  tail: number,
+  onLines: (lines: string[]) => void,
+): Promise<CmdStream> {
+  const args = ['logs', '--follow', '--tail', assertTail(tail), '--timestamps', assertContainerRef(id)]
+
+  // Un buffer per stream: un blocco puo' finire a meta' riga.
+  const lineSplitter = () => {
+    let buffer = ''
+    return (data: string) => {
+      const parts = (buffer + data).split('\n')
+      buffer = parts.pop() ?? ''
+      const lines = parts.filter(Boolean)
+      if (lines.length) onLines(lines)
+    }
+  }
+
+  return spawnProgramStream('docker', args, { onStdout: lineSplitter(), onStderr: lineSplitter() })
 }
 
 // ─── Stats ────────────────────────────────────────────────────────────────────

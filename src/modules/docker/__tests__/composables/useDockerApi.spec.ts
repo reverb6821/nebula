@@ -10,7 +10,8 @@ import {
   stopContainer,
   restartContainer,
   removeContainer,
-  fetchLogs,
+  followLogs,
+  mergeLogLines,
   fetchStats,
   InvalidDockerArgumentError,
 } from '../../composables/useDockerApi'
@@ -18,15 +19,18 @@ import {
 vi.mock('@/composables/useNativeCmd', () => ({
   runCmd: vi.fn<typeof import('@/composables/useNativeCmd')['runCmd']>(),
   runProgram: vi.fn<typeof import('@/composables/useNativeCmd')['runProgram']>(),
+  spawnProgramStream: vi.fn<typeof import('@/composables/useNativeCmd')['spawnProgramStream']>(),
 }))
 
-import { runCmd, runProgram } from '../../../../composables/useNativeCmd'
+import { runCmd, runProgram, spawnProgramStream, type StreamHandlers } from '../../../../composables/useNativeCmd'
 const mockRunCmd = vi.mocked(runCmd)
 const mockRunProgram = vi.mocked(runProgram)
+const mockSpawnProgramStream = vi.mocked(spawnProgramStream)
 
 beforeEach(() => {
   mockRunCmd.mockReset()
   mockRunProgram.mockReset()
+  mockSpawnProgramStream.mockReset()
   vi.unstubAllEnvs()
 })
 
@@ -261,31 +265,58 @@ describe('azioni container: start/stop/restart/remove', () => {
   })
 })
 
-describe('fetchLogs', () => {
-  it('unisce stdout e stderr e li riordina per timestamp', async () => {
-    mockRunProgram.mockResolvedValue({
-      stdout: '2024-01-01T10:00:02.000Z first line stdout\n2024-01-01T10:00:00.000Z earlier stdout',
-      stderr: '2024-01-01T10:00:01.000Z middle line stderr',
-      exitCode: 0,
-    })
-
-    const lines = await fetchLogs('abc')
+describe('mergeLogLines', () => {
+  it('unisce le righe e le riordina per timestamp', () => {
+    const lines = mergeLogLines(
+      ['2024-01-01T10:00:02.000Z first line stdout'],
+      ['2024-01-01T10:00:00.000Z earlier stdout', '2024-01-01T10:00:01.000Z middle line stderr'],
+      10,
+    )
 
     expect(lines[0]).toContain('10:00:00')
     expect(lines[1]).toContain('10:00:01')
     expect(lines[2]).toContain('10:00:02')
   })
 
-  it('scarta le righe vuote', async () => {
-    mockRunProgram.mockResolvedValue({ stdout: '2024-01-01T10:00:00.000Z ok\n\n', stderr: '\n', exitCode: 0 })
-    const lines = await fetchLogs('abc')
-    expect(lines).toHaveLength(1)
+  it('tiene solo le ultime `limit` righe', () => {
+    const lines = mergeLogLines(
+      ['2024-01-01T10:00:00.000Z a', '2024-01-01T10:00:01.000Z b'],
+      ['2024-01-01T10:00:02.000Z c'],
+      2,
+    )
+    expect(lines).toEqual(['2024-01-01T10:00:01.000Z b', '2024-01-01T10:00:02.000Z c'])
+  })
+})
+
+describe('followLogs', () => {
+  it('avvia docker logs --follow senza shell e passa il tail', async () => {
+    mockSpawnProgramStream.mockResolvedValue({ id: 1, stop: async () => {} })
+    await followLogs('abc', 50, () => {})
+    expect(mockSpawnProgramStream).toHaveBeenCalledWith(
+      'docker',
+      ['logs', '--follow', '--tail', '50', '--timestamps', 'abc'],
+      expect.any(Object),
+    )
   })
 
-  it('passa il tail personalizzato al comando docker logs', async () => {
-    mockRunProgram.mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 })
-    await fetchLogs('abc', 50)
-    expect(mockRunProgram).toHaveBeenCalledWith('docker', ['logs', '--tail', '50', '--timestamps', 'abc'])
+  it('emette righe complete da stdout e stderr, scartando quelle vuote', async () => {
+    let handlers: StreamHandlers = {}
+    mockSpawnProgramStream.mockImplementation(async (_p, _a, h) => {
+      handlers = h
+      return { id: 1, stop: async () => {} }
+    })
+    const onLines = vi.fn<(lines: string[]) => void>()
+
+    await followLogs('abc', 200, onLines)
+    handlers.onStdout?.('2024-01-01T10:00:00.000Z ok\n\n2024-01-01T10:00:01')
+    handlers.onStderr?.('2024-01-01T10:00:02.000Z err\n')
+    handlers.onStdout?.('.000Z rest\n')
+
+    expect(onLines.mock.calls).toEqual([
+      [['2024-01-01T10:00:00.000Z ok']],
+      [['2024-01-01T10:00:02.000Z err']],
+      [['2024-01-01T10:00:01.000Z rest']],
+    ])
   })
 })
 
@@ -335,7 +366,8 @@ describe('validazione argomenti (niente injection)', () => {
     for (const action of [startContainer, stopContainer, restartContainer, removeContainer, fetchStats]) {
       await expect(action(id)).rejects.toBeInstanceOf(InvalidDockerArgumentError)
     }
-    await expect(fetchLogs(id)).rejects.toBeInstanceOf(InvalidDockerArgumentError)
+    await expect(followLogs(id, 200, () => {})).rejects.toBeInstanceOf(InvalidDockerArgumentError)
+    expect(mockSpawnProgramStream).not.toHaveBeenCalled()
     expect(mockRunProgram).not.toHaveBeenCalled()
     expect(mockRunCmd).not.toHaveBeenCalled()
   })
@@ -369,9 +401,9 @@ describe('validazione argomenti (niente injection)', () => {
     expect(mockRunProgram).toHaveBeenCalledWith('docker', ['start', 'my_app-1.web'])
   })
 
-  it('fetchLogs rifiuta un tail non intero o non positivo', async () => {
-    await expect(fetchLogs('abc', 0)).rejects.toBeInstanceOf(InvalidDockerArgumentError)
-    await expect(fetchLogs('abc', 1.5)).rejects.toBeInstanceOf(InvalidDockerArgumentError)
-    expect(mockRunProgram).not.toHaveBeenCalled()
+  it('followLogs rifiuta un tail non intero o non positivo', async () => {
+    await expect(followLogs('abc', 0, () => {})).rejects.toBeInstanceOf(InvalidDockerArgumentError)
+    await expect(followLogs('abc', 1.5, () => {})).rejects.toBeInstanceOf(InvalidDockerArgumentError)
+    expect(mockSpawnProgramStream).not.toHaveBeenCalled()
   })
 })

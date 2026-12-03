@@ -11,6 +11,7 @@
     "allow-run-cmd",
     "allow-run-program",
     "allow-spawn-stream",
+    "allow-spawn-program",
     "allow-stop-stream",
     "allow-read-system-stats",
     "store:default",

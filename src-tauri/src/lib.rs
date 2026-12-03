@@ -15,6 +15,7 @@ pub fn run() {
             cmd::run_cmd,
             cmd::run_program,
             cmd::spawn_stream,
+            cmd::spawn_program,
             cmd::stop_stream,
             stats::read_system_stats
         ])

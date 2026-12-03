@@ -13,7 +13,7 @@ vi.mock('@/lib/storage', () => ({
 
 vi.mock('@/modules/docker/composables/useDockerApi', () => ({
   pingDocker: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['pingDocker']>(), fetchImages: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['fetchImages']>().mockResolvedValue([]), fetchContainers: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['fetchContainers']>().mockResolvedValue([]),
-  fetchStats: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['fetchStats']>(), fetchLogs: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['fetchLogs']>(), startContainer: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['startContainer']>(), stopContainer: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['stopContainer']>(),
+  fetchStats: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['fetchStats']>(), followLogs: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['followLogs']>(), mergeLogLines: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['mergeLogLines']>(), startContainer: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['startContainer']>(), stopContainer: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['stopContainer']>(),
   restartContainer: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['restartContainer']>(), removeContainer: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['removeContainer']>(), removeImage: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['removeImage']>(),
   pullImage: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['pullImage']>(),
 }))

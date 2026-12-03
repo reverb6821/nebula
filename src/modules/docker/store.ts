@@ -1,15 +1,16 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
-import { useIntervalFn } from '@vueuse/core'
 import { storage } from '@/lib/storage'
 import type { DockerImage, DockerContainer, PullProgress } from '@/types/docker'
 import { useAsyncState } from '@/composables/useAsyncState'
 import { usePendingSet } from '@/composables/usePendingSet'
+import type { CmdStream } from '@/composables/useNativeCmd'
 import {
   pingDocker,
   fetchImages,
   fetchContainers,
-  fetchLogs,
+  followLogs,
+  mergeLogLines,
   startContainer,
   stopContainer,
   restartContainer,
@@ -20,6 +21,7 @@ import {
 
 const STORAGE_KEY_VIEW = 'docker_view_mode'
 const STORAGE_KEY_FAVS = 'docker_favorites'
+const LOG_TAIL = 200
 
 // Persistenza via @/lib/storage (plugin-store di Tauri) invece di
 // localStorage: stessa motivazione e stesso pattern usati in
@@ -168,15 +170,6 @@ export const useDockerStore = defineStore('docker', () => {
     containers.value = ctrs
   }
 
-  // ─── Logs polling ─────────────────────────────────────────────────────────
-  useIntervalFn(async () => {
-    if (!connected.value || !selectedContainerId.value) return
-    try {
-      const lines = await fetchLogs(selectedContainerId.value, 200)
-      logs.value = new Map(logs.value).set(selectedContainerId.value, lines)
-    } catch { /* ignore */ }
-  }, 2000)
-
   // ─── Container actions ────────────────────────────────────────────────────
   async function start(id: string) {
     await withPending(id, async () => { await startContainer(id); await refresh() })
@@ -194,7 +187,7 @@ export const useDockerStore = defineStore('docker', () => {
     await withPending(id, async () => {
       await removeContainer(id)
       removeFavorite(id)
-      if (selectedContainerId.value === id) selectedContainerId.value = null
+      if (selectedContainerId.value === id) await selectContainer(null)
       await refresh()
     })
   }
@@ -220,12 +213,28 @@ export const useDockerStore = defineStore('docker', () => {
   }
 
   // ─── Logs ─────────────────────────────────────────────────────────────────
+  // Stream `docker logs --follow` attivo solo per il container aperto;
+  // selectContainer(null) (pannello chiuso o vista smontata) lo ferma.
+  let logStream: CmdStream | null = null
+  let logGeneration = 0
+
   async function selectContainer(id: string | null) {
+    logGeneration++
+    void logStream?.stop()
+    logStream = null
     selectedContainerId.value = id
-    if (id && !logs.value.has(id)) {
-      const lines = await fetchLogs(id, 200)
-      logs.value = new Map(logs.value).set(id, lines)
-    }
+    if (!id) return
+
+    const generation = logGeneration
+    // --tail rimanda le ultime righe: si riparte da vuoto, senza duplicati.
+    logs.value = new Map(logs.value).set(id, [])
+    const handle = await followLogs(id, LOG_TAIL, (lines) => {
+      if (generation !== logGeneration) return
+      const merged = mergeLogLines(logs.value.get(id) ?? [], lines, LOG_TAIL)
+      logs.value = new Map(logs.value).set(id, merged)
+    })
+    if (generation === logGeneration) logStream = handle
+    else void handle.stop()
   }
 
   return {

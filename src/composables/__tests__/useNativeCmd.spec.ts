@@ -23,7 +23,7 @@ vi.mock('@tauri-apps/api/core', () => ({
   Channel: core.FakeChannel,
 }))
 
-import { readSystemStats, runCmd, runProgram, spawnStream } from '@/composables/useNativeCmd'
+import { readSystemStats, runCmd, runProgram, spawnProgramStream, spawnStream } from '@/composables/useNativeCmd'
 
 function emit(msg: Message) {
   core.FakeChannel.last!.onmessage(msg)
@@ -126,5 +126,31 @@ describe('spawnStream', () => {
     core.invoke.mockResolvedValueOnce(4).mockRejectedValueOnce(new Error('gone'))
     const stream = await spawnStream('loop', {})
     await expect(stream.stop()).resolves.toBeUndefined()
+  })
+})
+
+describe('spawnProgramStream', () => {
+  it('returns a no-op stream outside Tauri', async () => {
+    core.isTauri.mockReturnValue(false)
+    const stream = await spawnProgramStream('docker', ['logs'], {})
+    expect(stream.id).toBe(-1)
+    expect(core.invoke).not.toHaveBeenCalled()
+  })
+
+  it('invokes spawn_program with separate args and forwards events', async () => {
+    core.invoke.mockResolvedValue(9)
+    const onStdout = vi.fn<(data: string) => void>()
+
+    const stream = await spawnProgramStream('docker', ['logs', 'a; id'], { onStdout })
+    emit({ event: 'stdout', data: 'line\n' })
+    await stream.stop()
+
+    expect(core.invoke).toHaveBeenCalledWith('spawn_program', {
+      program: 'docker',
+      args: ['logs', 'a; id'],
+      onEvent: core.FakeChannel.last,
+    })
+    expect(onStdout).toHaveBeenCalledWith('line\n')
+    expect(core.invoke).toHaveBeenCalledWith('stop_stream', { id: 9 })
   })
 })

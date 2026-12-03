@@ -167,7 +167,34 @@ pub async fn spawn_stream(
     cmd: String,
     on_event: Channel<StreamEvent>,
 ) -> Result<u32, String> {
-    let mut command = shell(&cmd);
+    spawn_tracked(app, &registry, shell(&cmd), on_event)
+}
+
+/// Come `spawn_stream`, ma esegue `program` con `args` separati, senza
+/// shell (stesso contratto di `run_program`): per gli stream che ricevono
+/// dati esterni, es. `docker logs --follow <id>`. Si ferma con `stop_stream`.
+#[tauri::command]
+pub async fn spawn_program(
+    app: AppHandle,
+    registry: State<'_, StreamRegistry>,
+    program: String,
+    args: Vec<String>,
+    on_event: Channel<StreamEvent>,
+) -> Result<u32, String> {
+    let mut command = Command::new(program);
+    command.args(args);
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    spawn_tracked(app, &registry, command, on_event)
+}
+
+/// Avvia `command`, lo registra in `registry` e inoltra l'output.
+fn spawn_tracked(
+    app: AppHandle,
+    registry: &StreamRegistry,
+    mut command: Command,
+    on_event: Channel<StreamEvent>,
+) -> Result<u32, String> {
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -211,7 +238,7 @@ pub async fn spawn_stream(
     Ok(id)
 }
 
-/// Termina un processo avviato con `spawn_stream`.
+/// Termina un processo avviato con `spawn_stream` o `spawn_program`.
 /// Equivale a `os.updateSpawnedProcess(id, 'exit')`. Un id sconosciuto
 /// (processo gia' terminato) non e' un errore.
 #[tauri::command]

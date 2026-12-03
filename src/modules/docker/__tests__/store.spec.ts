@@ -16,8 +16,8 @@ vi.mock('@/modules/docker/composables/useDockerApi', () => ({
   pingDocker: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['pingDocker']>(),
   fetchImages: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['fetchImages']>(),
   fetchContainers: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['fetchContainers']>(),
-  fetchStats: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['fetchStats']>(),
-  fetchLogs: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['fetchLogs']>(),
+  followLogs: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['followLogs']>(),
+  mergeLogLines: (current: string[], incoming: string[], limit: number) => [...current, ...incoming].slice(-limit),
   startContainer: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['startContainer']>(),
   stopContainer: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['stopContainer']>(),
   restartContainer: vi.fn<typeof import('@/modules/docker/composables/useDockerApi')['restartContainer']>(),
@@ -30,7 +30,7 @@ import {
   pingDocker,
   fetchImages,
   fetchContainers,
-  fetchLogs,
+  followLogs,
   startContainer,
   stopContainer,
   restartContainer,
@@ -42,7 +42,7 @@ import {
 const mockPingDocker = vi.mocked(pingDocker)
 const mockFetchImages = vi.mocked(fetchImages)
 const mockFetchContainers = vi.mocked(fetchContainers)
-const mockFetchLogs = vi.mocked(fetchLogs)
+const mockFollowLogs = vi.mocked(followLogs)
 const mockStartContainer = vi.mocked(startContainer)
 const mockStopContainer = vi.mocked(stopContainer)
 const mockRestartContainer = vi.mocked(restartContainer)
@@ -188,20 +188,47 @@ describe('useDockerStore', () => {
     })
 
     describe('logs', () => {
-      it('selectContainer carica i log una sola volta e li espone', async () => {
-        mockFetchLogs.mockResolvedValue(['line 1', 'line 2'])
+      function fakeStream() {
+        let push: (lines: string[]) => void = () => {}
+        const stop = vi.fn<() => Promise<void>>().mockResolvedValue()
+        mockFollowLogs.mockImplementationOnce(async (_id, _tail, onLines) => {
+          push = onLines
+          return { id: 1, stop }
+        })
+        return { push: (lines: string[]) => push(lines), stop }
+      }
+
+      it('selectContainer apre uno stream di log e ne espone le righe', async () => {
+        const stream = fakeStream()
         const store = useDockerStore()
 
         await store.selectContainer('a')
-        await store.selectContainer('a')
+        stream.push(['line 1'])
+        stream.push(['line 2'])
 
-        expect(mockFetchLogs).toHaveBeenCalledTimes(1)
+        expect(mockFollowLogs).toHaveBeenCalledWith('a', 200, expect.any(Function))
         expect(store.selectedContainerId).toBe('a')
         expect(store.selectedLogs).toEqual(['line 1', 'line 2'])
       })
 
-      it('selectContainer mantiene il container selezionato se il caricamento log fallisce', async () => {
-        mockFetchLogs.mockRejectedValue(new Error('logs failed'))
+      it('cambiare container o chiudere il pannello ferma lo stream precedente', async () => {
+        const first = fakeStream()
+        const second = fakeStream()
+        const store = useDockerStore()
+
+        await store.selectContainer('a')
+        await store.selectContainer('b')
+        expect(first.stop).toHaveBeenCalled()
+        first.push(['late line'])
+        expect(store.selectedLogs).toEqual([])
+
+        await store.selectContainer(null)
+        expect(second.stop).toHaveBeenCalled()
+        expect(store.selectedContainerId).toBeNull()
+      })
+
+      it('selectContainer mantiene il container selezionato se lo stream non parte', async () => {
+        mockFollowLogs.mockRejectedValue(new Error('logs failed'))
         const store = useDockerStore()
 
         await expect(store.selectContainer('a')).rejects.toThrow('logs failed')

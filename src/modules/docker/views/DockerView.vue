@@ -55,7 +55,11 @@ onMounted(() => {
   void store.connect()
 })
 watch([activeTab, loading, subtitle, connected], syncHeader)
-onUnmounted(clearHeader)
+onUnmounted(() => {
+  clearHeader()
+  // Ferma lo stream dei log se il pannello era aperto.
+  void store.selectContainer(null)
+})
 
 // ─── Stat ───────────────────────────────────────────────────────────────────
 
