@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, computed, watch } from 'vue'
+import { shallowRef, computed, watch, type ShallowRef } from 'vue'
 import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
 import type { ResourcesSnapshot, SensorsSnapshot } from '@/types/resources'
 import { createResourcesSampler } from './composables/useResourcesApi'
@@ -8,9 +8,10 @@ import { createSensorsSampler } from './composables/useSensorsApi'
 const HISTORY_LENGTH = 60 // secondi
 const SENSORS_EVERY_N_TICKS = 3 // sensors/nvidia-smi pesano di più di un `cat /proc/*`
 
-function pushHistory(arr: number[], value: number) {
-  arr.push(value)
-  if (arr.length > HISTORY_LENGTH) arr.shift()
+// Nuovo array invece di push/shift sul ref: con shallowRef ogni serie
+// notifica una sola modifica per tick, non una per indice spostato.
+function pushHistory(history: ShallowRef<number[]>, value: number) {
+  history.value = [...history.value.slice(-(HISTORY_LENGTH - 1)), value]
 }
 
 function average(arr: number[]): number | null {
@@ -19,23 +20,21 @@ function average(arr: number[]): number | null {
 }
 
 export const useResourcesStore = defineStore('resources', () => {
-  const snapshot = ref<ResourcesSnapshot | null>(null)
-  const sensors = ref<SensorsSnapshot>({
+  // Sostituiti per intero a ogni campione: niente proxy profondi.
+  const snapshot = shallowRef<ResourcesSnapshot | null>(null)
+  const sensors = shallowRef<SensorsSnapshot>({
     cpuTempC: null, gpuTempC: null, cpuPowerW: null, gpuPowerW: null,
   })
 
-  const cpuOverallHistory = ref<number[]>([])
-  const cpuCoreHistory    = ref<number[][]>([]) // un array per core
-  const memHistory  = ref<number[]>([])
-  const swapHistory = ref<number[]>([])
-  const netRxHistory = ref<number[]>([])
-  const netTxHistory = ref<number[]>([])
-  const diskReadHistory  = ref<number[]>([])
-  const diskWriteHistory = ref<number[]>([])
-  const cpuTempHistory  = ref<number[]>([])
-  const gpuTempHistory  = ref<number[]>([])
-  const cpuPowerHistory = ref<number[]>([])
-  const gpuPowerHistory = ref<number[]>([])
+  const cpuOverallHistory = shallowRef<number[]>([])
+  const netRxHistory = shallowRef<number[]>([])
+  const netTxHistory = shallowRef<number[]>([])
+  const diskReadHistory  = shallowRef<number[]>([])
+  const diskWriteHistory = shallowRef<number[]>([])
+  const cpuTempHistory  = shallowRef<number[]>([])
+  const gpuTempHistory  = shallowRef<number[]>([])
+  const cpuPowerHistory = shallowRef<number[]>([])
+  const gpuPowerHistory = shallowRef<number[]>([])
 
   const sampleResources = createResourcesSampler()
   const sensorsSampler = createSensorsSampler()
@@ -66,27 +65,21 @@ export const useResourcesStore = defineStore('resources', () => {
     const snap = await sampleResources()
     if (snap) {
       snapshot.value = snap
-      pushHistory(cpuOverallHistory.value, snap.cpuOverallPercent)
-      pushHistory(memHistory.value, snap.memUsedPercent)
-      pushHistory(swapHistory.value, snap.swapUsedPercent)
-      pushHistory(netRxHistory.value, snap.netRxRate)
-      pushHistory(netTxHistory.value, snap.netTxRate)
-      pushHistory(diskReadHistory.value, snap.diskReadRate)
-      pushHistory(diskWriteHistory.value, snap.diskWriteRate)
-      snap.cpuCores.forEach((core, i) => {
-        if (!cpuCoreHistory.value[i]) cpuCoreHistory.value[i] = []
-        pushHistory(cpuCoreHistory.value[i]!, core.percent)
-      })
+      pushHistory(cpuOverallHistory, snap.cpuOverallPercent)
+      pushHistory(netRxHistory, snap.netRxRate)
+      pushHistory(netTxHistory, snap.netTxRate)
+      pushHistory(diskReadHistory, snap.diskReadRate)
+      pushHistory(diskWriteHistory, snap.diskWriteRate)
     }
 
     if (tickCount % SENSORS_EVERY_N_TICKS === 0) {
       const s = await sampleSensors()
       sensors.value = s
       sensorsSampled = true
-      if (s.cpuTempC !== null) pushHistory(cpuTempHistory.value, s.cpuTempC)
-      if (s.gpuTempC !== null) pushHistory(gpuTempHistory.value, s.gpuTempC)
-      if (s.cpuPowerW !== null) pushHistory(cpuPowerHistory.value, s.cpuPowerW)
-      if (s.gpuPowerW !== null) pushHistory(gpuPowerHistory.value, s.gpuPowerW)
+      if (s.cpuTempC !== null) pushHistory(cpuTempHistory, s.cpuTempC)
+      if (s.gpuTempC !== null) pushHistory(gpuTempHistory, s.gpuTempC)
+      if (s.cpuPowerW !== null) pushHistory(cpuPowerHistory, s.cpuPowerW)
+      if (s.gpuPowerW !== null) pushHistory(gpuPowerHistory, s.gpuPowerW)
     }
   }
 
@@ -148,7 +141,7 @@ export const useResourcesStore = defineStore('resources', () => {
 
   return {
     snapshot, sensors, sensorsUnavailable,
-    cpuOverallHistory, cpuCoreHistory, memHistory, swapHistory,
+    cpuOverallHistory,
     netRxHistory, netTxHistory, diskReadHistory, diskWriteHistory,
     cpuTempHistory, gpuTempHistory, cpuPowerHistory, gpuPowerHistory,
     cpuTempAvg, gpuTempAvg, cpuPowerAvg, gpuPowerAvg,

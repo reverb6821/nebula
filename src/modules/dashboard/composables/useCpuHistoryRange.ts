@@ -1,4 +1,4 @@
-import { computed, ref, type Ref } from 'vue'
+import { computed, shallowRef, type Ref } from 'vue'
 
 // Storia CPU per il selettore 1m / 5m / 15m della card Processor.
 // Lo store delle risorse tiene solo gli ultimi 60 secondi: qui si
@@ -15,7 +15,7 @@ export const CHART_POINTS = 60
 const MAX_SAMPLES = CPU_RANGE_SECONDS['15m']
 
 // A livello di modulo: sopravvive al cambio di pagina finche' l'app e' aperta.
-const samples = ref<number[]>([])
+const samples = shallowRef<number[]>([])
 
 export function recordCpuSample(value: number) {
   if (!Number.isFinite(value)) return
