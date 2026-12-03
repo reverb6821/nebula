@@ -45,6 +45,23 @@ describe('listFilesystems', () => {
     ])
   })
 
+  it('excludes running AppImages and read-only images, always 100% full', async () => {
+    mockedRunCmd.mockResolvedValue({
+      exitCode: 0,
+      stderr: '',
+      stdout: [
+        'Filesystem     Mounted on  Type      1B-blocks  Avail Used',
+        '/dev/sda1      /            ext4      100000     25000 75000',
+        'nebula-dock    /tmp/.mount_nebulapLABgI  fuse.nebula-dock  120000000 0 120000000',
+        'Foo.AppImage   /home/u/mnt  fuse.Foo.AppImage  5000 0 5000',
+        '/dev/sr0       /run/media/u/DVD  iso9660  700000 0 700000',
+      ].join('\n'),
+    })
+
+    const mounts = (await listFilesystems()).map((fs) => fs.mount)
+    expect(mounts).toEqual(['/'])
+  })
+
   it('throws when df fails and returns no entries when output is empty', async () => {
     mockedRunCmd.mockResolvedValueOnce({ exitCode: 1, stderr: 'failed', stdout: '' })
     await expect(listFilesystems()).rejects.toThrow('Unable to read file systems')
