@@ -2,14 +2,13 @@ import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import { useIntervalFn } from '@vueuse/core'
 import { storage } from '@/lib/storage'
-import type { DockerImage, DockerContainer, ContainerStats, PullProgress } from '@/types/docker'
+import type { DockerImage, DockerContainer, PullProgress } from '@/types/docker'
 import { useAsyncState } from '@/composables/useAsyncState'
 import { usePendingSet } from '@/composables/usePendingSet'
 import {
   pingDocker,
   fetchImages,
   fetchContainers,
-  fetchStats,
   fetchLogs,
   startContainer,
   stopContainer,
@@ -64,7 +63,6 @@ export const useDockerStore = defineStore('docker', () => {
 
   const images = ref<DockerImage[]>([])
   const containers = ref<DockerContainer[]>([])
-  const stats = ref<Map<string, ContainerStats>>(new Map())
   const logs = ref<Map<string, string[]>>(new Map())
 
   const activeTab = ref<'containers' | 'images'>('containers')
@@ -170,18 +168,6 @@ export const useDockerStore = defineStore('docker', () => {
     containers.value = ctrs
   }
 
-  // ─── Stats polling ────────────────────────────────────────────────────────
-  useIntervalFn(async () => {
-    if (!connected.value) return
-    const running = containers.value.filter((c) => c.status === 'running')
-    const results = await Promise.allSettled(running.map((c) => fetchStats(c.id)))
-    const next = new Map(stats.value)
-    results.forEach((r, i) => {
-      if (r.status === 'fulfilled') next.set(running[i]!.id, r.value)
-    })
-    stats.value = next
-  }, 3000)
-
   // ─── Logs polling ─────────────────────────────────────────────────────────
   useIntervalFn(async () => {
     if (!connected.value || !selectedContainerId.value) return
@@ -244,7 +230,7 @@ export const useDockerStore = defineStore('docker', () => {
 
   return {
     connected, loading, error,
-    images, containers, stats,
+    images, containers,
     pendingIds, activeTab, search,
     selectedContainerId, selectedContainer,
     selectedLogs,
