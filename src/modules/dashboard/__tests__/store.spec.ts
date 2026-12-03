@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { nextTick, ref } from 'vue'
 import type { ResourcesSnapshot, SensorsSnapshot } from '@/types/resources'
 import { useResourcesStore } from '../store'
 
@@ -7,8 +8,11 @@ let resourceTick: (() => Promise<ResourcesSnapshot | null>) | undefined
 
 const pause = vi.fn<() => void>()
 const resume = vi.fn<() => void>()
+// Nuovo ref per test: gli store dei test precedenti restano in ascolto del loro.
+let visibility = ref<DocumentVisibilityState>('visible')
 
 vi.mock('@vueuse/core', () => ({
+  useDocumentVisibility: () => visibility,
   useIntervalFn: (callback: () => Promise<void>) => {
     resourceTick = callback as unknown as () => Promise<ResourcesSnapshot | null>
     return { pause, resume }
@@ -70,6 +74,7 @@ describe('useResourcesStore', () => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
     resourceTick = undefined
+    visibility = ref<DocumentVisibilityState>('visible')
   })
 
   it('stores resource history and runs sensors every third tick', async () => {
@@ -119,5 +124,41 @@ describe('useResourcesStore', () => {
     store.stop()
     expect(pause).toHaveBeenCalled()
     expect(stopGpuStream).toHaveBeenCalledOnce()
+  })
+
+  it('pauses sampling while the window is hidden and resumes when visible again', async () => {
+    const { createResourcesSampler } = await import('../composables/useResourcesApi')
+    const { createSensorsSampler } = await import('../composables/useSensorsApi')
+    vi.mocked(createResourcesSampler).mockReturnValue(vi.fn().mockResolvedValue(snapshot))
+    vi.mocked(createSensorsSampler).mockReturnValue(sensorsSampler(sensors))
+
+    const store = useResourcesStore()
+    store.start()
+    visibility.value = 'hidden'
+    await nextTick()
+    expect(pause).toHaveBeenCalledOnce()
+    expect(stopGpuStream).toHaveBeenCalledOnce()
+
+    visibility.value = 'visible'
+    await nextTick()
+    expect(startGpuStream).toHaveBeenCalledTimes(2)
+
+    store.stop()
+    visibility.value = 'hidden'
+    await nextTick()
+    visibility.value = 'visible'
+    await nextTick()
+    expect(startGpuStream).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not start sampling while the window is hidden', async () => {
+    const { createResourcesSampler } = await import('../composables/useResourcesApi')
+    const { createSensorsSampler } = await import('../composables/useSensorsApi')
+    vi.mocked(createResourcesSampler).mockReturnValue(vi.fn().mockResolvedValue(snapshot))
+    vi.mocked(createSensorsSampler).mockReturnValue(sensorsSampler(sensors))
+    visibility.value = 'hidden'
+
+    useResourcesStore().start()
+    expect(startGpuStream).not.toHaveBeenCalled()
   })
 })

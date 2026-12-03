@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { useIntervalFn } from '@vueuse/core'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { CoreBars } from '@/components/shared'
 import { formatBytesDecimal } from '@/modules/dashboard/utils/format'
@@ -23,6 +23,13 @@ const { pause, resume } = useIntervalFn(tick, 1000, { immediate: false })
 
 onMounted(() => { tick(); resume() })
 onUnmounted(pause)
+
+// Finestra nascosta o ridotta a icona: nessun campione finche' non torna visibile.
+const visibility = useDocumentVisibility()
+watch(visibility, (state) => {
+  if (state === 'hidden') pause()
+  else { tick(); resume() }
+})
 
 // Core con id 0-based (cpu0, cpu1...), come quelli della Overview.
 const cores = computed(() => meters.value?.cores ?? [])

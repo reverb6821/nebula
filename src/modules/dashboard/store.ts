@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
-import { useIntervalFn } from '@vueuse/core'
+import { ref, computed, watch } from 'vue'
+import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
 import type { ResourcesSnapshot, SensorsSnapshot } from '@/types/resources'
 import { createResourcesSampler } from './composables/useResourcesApi'
 import { createSensorsSampler } from './composables/useSensorsApi'
@@ -92,18 +92,39 @@ export const useResourcesStore = defineStore('resources', () => {
 
   const { pause, resume } = useIntervalFn(tick, 1000, { immediate: false })
 
-  function start() {
+  // Con la finestra nascosta o ridotta a icona il campionamento si ferma e
+  // riparte quando torna visibile, se la dashboard e' ancora aperta.
+  const visibility = useDocumentVisibility()
+  let wanted = false
+
+  function run() {
     dashboardRunning = true
     tickCount = 0
     sensorsSampler.startGpuStream()
     tick().then(() => resume())
   }
 
-  function stop() {
+  function halt() {
     dashboardRunning = false
     pause()
     sensorsSampler.stopGpuStream()
   }
+
+  function start() {
+    wanted = true
+    if (visibility.value !== 'hidden') run()
+  }
+
+  function stop() {
+    wanted = false
+    halt()
+  }
+
+  watch(visibility, (state) => {
+    if (!wanted) return
+    if (state === 'hidden') halt()
+    else run()
+  })
 
   const netMaxRate = computed(() =>
     Math.max(1024 * 1024, ...netRxHistory.value, ...netTxHistory.value),

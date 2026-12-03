@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
+import { onMounted, onUnmounted, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import AppSidebar from './AppSidebar.vue'
 import PageHeader from './PageHeader.vue'
@@ -9,7 +9,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { usePageHeader } from '@/composables/usePageHeader'
 import { useAlertMonitorBackground } from '@/modules/alerts/composables/useAlertMonitor'
 import { useDockerStore } from '@/modules/docker/store'
-import { useIntervalFn } from '@vueuse/core'
+import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
 
 const header = usePageHeader()
 const {
@@ -30,6 +30,13 @@ const DOCKER_BADGE_REFRESH_MS = 60_000
 const dockerBadgeTimer = useIntervalFn(() => {
   if (dockerStore.connected) void dockerStore.refresh()
 }, DOCKER_BADGE_REFRESH_MS, { immediate: false })
+
+// Con la finestra nascosta il badge non serve: niente `docker ps`.
+const visibility = useDocumentVisibility()
+watch(visibility, (state) => {
+  if (state === 'hidden') dockerBadgeTimer.pause()
+  else dockerBadgeTimer.resume()
+})
 
 onMounted(() => {
   alertMonitor.start()
