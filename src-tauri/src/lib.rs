@@ -17,7 +17,9 @@ pub fn run() {
             cmd::spawn_stream,
             cmd::spawn_program,
             cmd::stop_stream,
-            stats::read_system_stats
+            stats::read_system_stats,
+            stats::read_hwmon_temps,
+            stats::read_filesystems
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

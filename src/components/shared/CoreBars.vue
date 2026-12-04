@@ -39,7 +39,7 @@ div(class="grid gap-1.5" :style="gridStyle")
       aria-hidden="true"
     )
       div(
-        class="w-full rounded-t-[4px]"
+        class="w-full rounded-t-[4px] transition-[height,background-color] duration-700 ease-out"
         :class="core.percent > HIGH_PERCENT ? 'bg-caution' : 'bg-primary-text'"
         :style="{ height: fill(core.percent) }"
       )

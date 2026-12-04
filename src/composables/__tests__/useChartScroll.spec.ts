@@ -73,4 +73,17 @@ describe('useChartScroll', () => {
     expect(scroll.style.value).toEqual({ transform: 'translateX(0px)', transition: 'none' })
     expect(scroll.leads.value).toEqual([null])
   })
+
+  it('non interrompe lo scorrimento se arrivano gli stessi valori in un array nuovo', async () => {
+    const { values, scroll } = setup([1, 2, 3])
+
+    values.value = [2, 3, 4]
+    await nextTick()
+    flushFrames()
+    values.value = [2, 3, 4]
+    await nextTick()
+    expect(scroll.style.value.transform).toBe('translateX(0px)')
+    expect(scroll.style.value.transition).toMatch(/^transform \d+ms linear$/)
+    expect(scroll.leads.value).toEqual([1])
+  })
 })

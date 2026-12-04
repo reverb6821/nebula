@@ -180,6 +180,45 @@ describe('useAlertMonitor', () => {
     expect(mocks.syncDaemons).not.toHaveBeenCalled()
   })
 
+  it('reads file systems and services at most every 30 s on periodic checks', async () => {
+    const monitor = useAlertMonitor()
+    monitor.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(listFilesystems).toHaveBeenCalledTimes(1)
+    expect(collectDaemonsNow).toHaveBeenCalledTimes(1)
+    expect(mocks.syncDaemons).toHaveBeenCalledTimes(1)
+
+    // Controlli a 5 s: risorse e processi a ogni giro, il resto in cache.
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect(collectResourcesNow).toHaveBeenCalledTimes(6)
+    expect(collectProcessesNow).toHaveBeenCalledTimes(6)
+    expect(listFilesystems).toHaveBeenCalledTimes(1)
+    expect(collectDaemonsNow).toHaveBeenCalledTimes(1)
+    // Un elenco servizi in cache non sovrascrive quello dello store.
+    expect(mocks.syncDaemons).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(listFilesystems).toHaveBeenCalledTimes(2)
+    expect(collectDaemonsNow).toHaveBeenCalledTimes(2)
+
+    // L'aggiornamento manuale rilegge tutto.
+    await monitor.pollNow()
+    expect(listFilesystems).toHaveBeenCalledTimes(3)
+    expect(collectDaemonsNow).toHaveBeenCalledTimes(3)
+    monitor.stop()
+  })
+
+  it('retries a slow source on the next check after an error', async () => {
+    listFilesystems.mockRejectedValueOnce(new Error('mounts unreadable'))
+    const monitor = useAlertMonitor()
+    monitor.start()
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(listFilesystems).toHaveBeenCalledTimes(2)
+    expect(useAlertsStore().sourceHealth.find((source) => source.source === 'filesystem')?.status).toBe('healthy')
+    monitor.stop()
+  })
+
   it('reschedules polling when the interval changes', async () => {
     const monitor = useAlertMonitor()
     monitor.start()

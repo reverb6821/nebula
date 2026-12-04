@@ -152,9 +152,8 @@ function diffCounters(prev: RawCounters, curr: RawCounters): ResourcesSnapshot {
   }
 }
 
-// Factory: ogni istanza tiene il proprio "campione precedente" — stesso
-// pattern di useSystemMeters.ts nel modulo processi, per non condividere
-// stato tra eventuali più istanze montate insieme.
+// Factory: ogni istanza tiene il proprio "campione precedente", per non
+// condividere stato tra eventuali più istanze.
 export function createResourcesSampler() {
   let prev: RawCounters | null = null
 

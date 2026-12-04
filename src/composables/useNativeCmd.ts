@@ -57,6 +57,41 @@ export async function readSystemStats(): Promise<SystemStatsRaw> {
   return invoke<SystemStatsRaw>('read_system_stats')
 }
 
+// Temperature dei chip /sys/class/hwmon (gli stessi dati di `sensors`),
+// lette dal backend senza avviare processi. Vuoto dove hwmon non c'e'.
+export interface HwmonChip {
+  name: string
+  temps: { label: string; celsius: number }[]
+}
+
+export async function readHwmonTemps(): Promise<HwmonChip[]> {
+  if (!isTauri()) {
+    console.debug('[native mock] readHwmonTemps')
+    return []
+  }
+  return invoke<HwmonChip[]>('read_hwmon_temps')
+}
+
+// Filesystem montati con spazio in byte (/proc/self/mounts + statvfs), al
+// posto di `df`. `dev` identifica il filesystem per scartare i bind mount.
+export interface MountUsage {
+  source: string
+  target: string
+  fsType: string
+  totalBytes: number
+  availBytes: number
+  usedBytes: number
+  dev: number
+}
+
+export async function readFilesystems(): Promise<MountUsage[]> {
+  if (!isTauri()) {
+    console.debug('[native mock] readFilesystems')
+    return []
+  }
+  return invoke<MountUsage[]>('read_filesystems')
+}
+
 // ─── Streaming (processo long-running) ─────────────────────────────────────
 // Il processo resta vivo e il backend inoltra l'output su un Channel,
 // invece di rilanciare un comando da un setInterval lato JS. Utile per

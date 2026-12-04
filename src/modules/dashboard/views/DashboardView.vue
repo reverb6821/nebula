@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { HardDrive, Thermometer, Zap } from '@lucide/vue'
-import { CoreBars, FilterPills, RingGauge, SparkLine, TrendChart } from '@/components/shared'
+import { AnimatedNumber, CoreBars, FilterPills, RingGauge, SparkLine, TrendChart } from '@/components/shared'
 import { NebulaIcon } from '@/components/brand'
 import { usePageHeader } from '@/composables/usePageHeader'
 import { useAlertsStore } from '@/modules/alerts/store'
@@ -122,7 +122,15 @@ const cores = computed(() => snapshot.value?.cpuCores ?? [])
 
 const netTotalRate = computed(() => (snapshot.value?.netRxRate ?? 0) + (snapshot.value?.netTxRate ?? 0))
 const netTotalHistory = computed(() => netRxHistory.value.map((rx, i) => rx + (netTxHistory.value[i] ?? 0)))
-const netSparkMax = computed(() => Math.max(1024, ...netTotalHistory.value.slice(-SPARK_POINTS)) * 1.2)
+// Array stabile tra un campione e l'altro: uno nuovo a ogni render
+// (`.slice()` nel template) farebbe ripartire lo scorrimento di SparkLine.
+const netSparkValues = computed(() => netTotalHistory.value.slice(-SPARK_POINTS))
+// Scala della sparkline: arrotondata alla potenza di 2 superiore, cosi'
+// non cambia a ogni picco che entra o esce dalla finestra (SparkLine fa
+// scorrere il cambio di scala).
+const netSparkMax = computed(() =>
+  2 ** Math.ceil(Math.log2(Math.max(1024, ...netSparkValues.value) * 1.2)),
+)
 
 const diskPercent = computed(() => rootFs.value?.usedPercent ?? 0)
 
@@ -221,7 +229,8 @@ div(class="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] gap-2.5
         div(class="flex min-w-0 flex-col gap-0.5")
           span(class="text-13 font-medium text-muted-foreground") {{ t('overview.processor') }}
           span(class="flex items-baseline gap-1")
-            span(class="text-kpi font-bold tracking-[-0.03em]") {{ percentParts(cpuPercent).value }}
+            AnimatedNumber(:value="cpuPercent" v-slot="{ value }")
+              span(class="text-kpi font-bold tracking-[-0.03em] tabular-nums") {{ percentParts(value).value }}
             span(class="text-15 font-semibold text-muted-foreground") %
           span(v-if="cores.length" class="font-mono text-xs text-muted-foreground") {{ t('overview.threads', { n: cores.length }) }}
       div(class="flex min-w-0 flex-[1_1_220px] items-center gap-[18px]")
@@ -229,7 +238,8 @@ div(class="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] gap-2.5
         div(class="flex min-w-0 flex-col gap-0.5")
           span(class="text-13 font-medium text-muted-foreground") {{ t('overview.memory') }}
           span(class="flex items-baseline gap-1")
-            span(class="text-kpi font-bold tracking-[-0.03em]") {{ percentParts(memPercent).value }}
+            AnimatedNumber(:value="memPercent" v-slot="{ value }")
+              span(class="text-kpi font-bold tracking-[-0.03em] tabular-nums") {{ percentParts(value).value }}
             span(class="text-15 font-semibold text-muted-foreground") %
           span(v-if="snapshot" class="font-mono text-xs text-muted-foreground") {{ formatBytesDecimal(snapshot.memUsedBytes) }} / {{ formatBytesDecimal(snapshot.memTotalBytes) }}
       div(class="flex min-w-0 flex-[1_1_220px] items-center gap-[18px]")
@@ -240,15 +250,18 @@ div(class="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] gap-2.5
             |
             span(class="font-mono") {{ rootFs?.mount ?? '/' }}
           span(class="flex items-baseline gap-1")
-            span(class="text-kpi font-bold tracking-[-0.03em]") {{ rootFs ? Math.round(diskPercent) : '–' }}
+            AnimatedNumber(v-if="rootFs" :value="diskPercent" v-slot="{ value }")
+              span(class="text-kpi font-bold tracking-[-0.03em] tabular-nums") {{ Math.round(value) }}
+            span(v-else class="text-kpi font-bold tracking-[-0.03em]") –
             span(class="text-15 font-semibold text-muted-foreground") %
           span(v-if="rootFs" class="font-mono text-xs text-muted-foreground") {{ t('overview.free', { value: formatBytesDecimal(rootFs.availBytes) }) }}
       div(class="flex min-w-0 flex-[1_1_220px] flex-col justify-center gap-1.5")
         span(class="text-13 font-medium text-muted-foreground") {{ t('overview.network') }}
         span(class="flex items-baseline gap-1")
-          span(class="text-kpi font-bold tracking-[-0.03em]") {{ splitUnit(formatRateBinary(netTotalRate)).value }}
-          span(class="text-15 font-semibold text-muted-foreground") {{ splitUnit(formatRateBinary(netTotalRate)).unit }}
-        SparkLine(:values="netTotalHistory.slice(-SPARK_POINTS)" :max="netSparkMax" :points="SPARK_POINTS" color="var(--success)")
+          AnimatedNumber(:value="netTotalRate" v-slot="{ value }")
+            span(class="text-kpi font-bold tracking-[-0.03em] tabular-nums") {{ splitUnit(formatRateBinary(value)).value }}
+            span(class="text-15 font-semibold text-muted-foreground") {{ splitUnit(formatRateBinary(value)).unit }}
+        SparkLine(:values="netSparkValues" :max="netSparkMax" :points="SPARK_POINTS" color="var(--success)")
 
   //- Processor (2 colonne)
   section(
@@ -319,8 +332,8 @@ div(class="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] gap-2.5
   )
     h2(class="text-15 font-semibold") {{ t('overview.memory') }}
     div(class="flex h-3 gap-[3px] overflow-hidden rounded-full" aria-hidden="true")
-      div(class="rounded-full bg-memory" :style="{ width: `${memBreakdown?.usedPct ?? 0}%` }")
-      div(class="rounded-full bg-memory/25" :style="{ width: `${memBreakdown?.cachePct ?? 0}%` }")
+      div(class="rounded-full bg-memory transition-[width] duration-700 ease-out" :style="{ width: `${memBreakdown?.usedPct ?? 0}%` }")
+      div(class="rounded-full bg-memory/25 transition-[width] duration-700 ease-out" :style="{ width: `${memBreakdown?.cachePct ?? 0}%` }")
       div(class="flex-1 rounded-full bg-white/7")
     div(class="flex flex-col gap-3")
       div(class="flex items-center gap-2.5")
@@ -399,7 +412,7 @@ div(class="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] gap-2.5
         span(class="font-mono text-xs text-muted-foreground") {{ p.pid }}
         span(class="w-[52px] text-right font-mono font-semibold") {{ formatPercent(p.cpuPercent) }}
       div(class="h-1 rounded-full bg-white/5" aria-hidden="true")
-        div(class="h-full rounded-full bg-primary-text" :style="{ width: `${(p.cpuPercent / topCpuMax) * 100}%` }")
+        div(class="h-full rounded-full bg-primary-text transition-[width] duration-700 ease-out" :style="{ width: `${(p.cpuPercent / topCpuMax) * 100}%` }")
 
   //- Containers
   section(
@@ -487,6 +500,6 @@ div(class="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] gap-2.5
         span(class="truncate text-xs text-muted-foreground") {{ t('overview.fsUsage', { used: formatBytesDecimal(fs.usedBytes), total: formatBytesDecimal(fs.totalBytes), fsType: fs.fsType }) }}
       div(class="flex w-36 items-center gap-2.5")
         div(class="h-1.5 flex-1 overflow-hidden rounded-full bg-white/7" role="meter" :aria-label="fs.mount" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(fs.usedPercent)")
-          div(class="h-full rounded-full" :class="fsTone(fs.usedPercent)" :style="{ width: `${Math.min(100, fs.usedPercent)}%` }")
+          div(class="h-full rounded-full transition-[width,background-color] duration-700 ease-out" :class="fsTone(fs.usedPercent)" :style="{ width: `${Math.min(100, fs.usedPercent)}%` }")
         span(class="w-10 text-right font-mono text-xs" :class="fs.usedPercent > 70 ? 'text-caution' : 'text-muted-foreground'") {{ Math.round(fs.usedPercent) }}%
 </template>

@@ -31,6 +31,10 @@ export const POLL_INTERVAL_MS = 5_000
 // Default della cadenza in background; quella effettiva viene dalle
 // Preferenze (Notifiche > Controllo in background).
 export const BACKGROUND_POLL_INTERVAL_MS = 30_000
+// Spazio dei filesystem e stato dei servizi cambiano lentamente e costano
+// di piu' da leggere (statvfs su ogni mount, `systemctl`): a cadenza piena
+// si rileggono al massimo ogni 30 s, CPU/memoria/processi a ogni controllo.
+export const SLOW_SOURCE_INTERVAL_MS = 30_000
 
 interface Collection<T> {
   value: T
@@ -56,6 +60,19 @@ async function isolate<T>(collector: () => Promise<T>): Promise<Collection<T | n
     return { value: await collector(), error: null }
   } catch (error) {
     return { value: null, error }
+  }
+}
+
+// Raccoglitore che riusa l'ultimo valore letto per `maxAgeMs`. Un errore
+// non viene memorizzato: il controllo successivo riprova. `fresh` dice se
+// il valore e' stato appena letto.
+function cachedCollector<T>(collector: () => Promise<T>, maxAgeMs: number) {
+  let last: { value: T; at: number } | null = null
+  return async (now: number, force: boolean): Promise<{ value: T; fresh: boolean }> => {
+    if (!force && last && now - last.at < maxAgeMs) return { value: last.value, fresh: false }
+    const value = await collector()
+    last = { value, at: now }
+    return { value, fresh: true }
   }
 }
 
@@ -160,14 +177,19 @@ export function useAlertMonitor() {
   let intervalMs = POLL_INTERVAL_MS
   let generation = 0
 
-  async function collectSnapshot(now: number): Promise<{ snapshot: NormalizedSnapshot; health: SourceHealth[]; daemons: Collection<Daemon[] | null> }> {
-    const [resources, sensors, filesystems, processes, daemons] = await Promise.all([
+  const collectFilesystems = cachedCollector(() => listFilesystems(), SLOW_SOURCE_INTERVAL_MS)
+  const collectDaemons = cachedCollector(() => daemonsStore.collectNow(), SLOW_SOURCE_INTERVAL_MS)
+
+  async function collectSnapshot(now: number, force: boolean): Promise<{ snapshot: NormalizedSnapshot; health: SourceHealth[]; daemons: Collection<Daemon[] | null>; daemonsFresh: boolean }> {
+    const [resources, sensors, filesystemsRead, processes, daemonsRead] = await Promise.all([
       isolate(() => resourcesStore.collectResourcesNow()),
       isolate(() => resourcesStore.collectSensorsNow()),
-      isolate(() => listFilesystems()),
+      isolate(() => collectFilesystems(now, force)),
       isolate(() => processesStore.collectNow()),
-      isolate(() => daemonsStore.collectNow()),
+      isolate(() => collectDaemons(now, force)),
     ])
+    const filesystems = { value: filesystemsRead.value?.value ?? null, error: filesystemsRead.error }
+    const daemons = { value: daemonsRead.value?.value ?? null, error: daemonsRead.error }
 
     const health: SourceHealth[] = []
     const healthy = (source: string, category: AlertCategory) =>
@@ -209,21 +231,26 @@ export function useAlertMonitor() {
       },
       health,
       daemons,
+      daemonsFresh: daemonsRead.value?.fresh ?? false,
     }
   }
 
-  async function pollNow() {
+  // `force`: rilegge anche le sorgenti lente (aggiornamento manuale, primo
+  // controllo). I controlli periodici passano false.
+  async function pollNow(force = true) {
     const currentGeneration = generation
     const now = Date.now()
     isLoading.value = true
     try {
-      const { snapshot, health, daemons } = await collectSnapshot(now)
+      const { snapshot, health, daemons, daemonsFresh } = await collectSnapshot(now, force)
       if (currentGeneration !== generation) return
 
       error.value = null
       // L'elenco servizi e' gia' stato raccolto: lo si riusa per tenere
       // aggiornati badge sidebar e lista "Needs attention".
-      if (daemons.value) daemonsStore.syncDaemons(daemons.value)
+      // Solo se appena letto: un elenco in cache potrebbe sovrascrivere
+      // quello piu' recente caricato dalla vista Services.
+      if (daemons.value && daemonsFresh) daemonsStore.syncDaemons(daemons.value)
       health.forEach((record) => alertsStore.recordSourceHealth(record))
       const triggered: AlertEvent[] = []
       const resolved: AlertEvent[] = []
@@ -258,7 +285,7 @@ export function useAlertMonitor() {
     isRunning.value = true
     generation++
     void pollNow()
-    interval = setInterval(() => { void pollNow() }, intervalMs)
+    interval = setInterval(() => { void pollNow(false) }, intervalMs)
   }
 
   // Cambia la cadenza senza perdere lo stato; se e' in esecuzione riavvia
@@ -268,7 +295,7 @@ export function useAlertMonitor() {
     intervalMs = ms
     if (interval === null) return
     clearInterval(interval)
-    interval = setInterval(() => { void pollNow() }, intervalMs)
+    interval = setInterval(() => { void pollNow(false) }, intervalMs)
   }
 
   function stop() {

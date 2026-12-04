@@ -1,16 +1,16 @@
-import { readSystemStats, runProgram, spawnStream, type CmdStream } from '@/composables/useNativeCmd'
+import { readHwmonTemps, readSystemStats, runProgram, spawnStream, type CmdStream, type HwmonChip } from '@/composables/useNativeCmd'
 import type { SensorsSnapshot } from '@/types/resources'
 
 // ─── Dipendenze reali di questo file (non npm — pacchetti di sistema) ──────
-// - `sensors -j` (pacchetto lm-sensors): temperatura CPU/GPU integrata.
-//   Va eseguito `sensors-detect` una volta sul sistema perché esponga dati;
-//   se lm-sensors non è installato, torniamo sempre null (nessun crash).
+// - /sys/class/hwmon (letto nativamente da `readHwmonTemps`, gli stessi
+//   file di `sensors` di lm-sensors): temperatura CPU/GPU integrata. Senza
+//   driver hwmon caricati (es. `sensors-detect` mai eseguito) torna null.
 // - /sys/class/powercap/intel-rapl:0/energy_uj: potenza pacchetto CPU,
 //   SOLO su CPU Intel con RAPL esposto dal kernel. Su AMD/ARM non esiste:
 //   cpuPowerW resta null.
 // - `nvidia-smi`: temperatura e potenza GPU, SOLO se hai una GPU NVIDIA con
 //   driver proprietario installato. Per GPU AMD/Intel integrate la
-//   temperatura arriva da lm-sensors (chip amdgpu/i915), ma non la potenza
+//   temperatura arriva da hwmon (chip amdgpu/i915), ma non la potenza
 //   (non c'è un equivalente RAPL-like universale per le GPU non-NVIDIA).
 
 const NVIDIA_QUERY = ['--query-gpu=temperature.gpu,power.draw', '--format=csv,noheader,nounits']
@@ -23,50 +23,24 @@ const CPU_CHIP_RE = /^(coretemp|k10temp|zenpower|cpu)/i
 const CPU_LABEL_RE = /package|tdie|tctl/i
 const GPU_CHIP_RE = /^(amdgpu|nouveau|radeon|i915)/i
 
-function extractTemps(chip: Record<string, unknown>): number[] {
-  const temps: number[] = []
-  for (const key of Object.keys(chip)) {
-    const entry = chip[key]
-    if (entry && typeof entry === 'object') {
-      for (const [field, value] of Object.entries(entry as Record<string, unknown>)) {
-        if (/^temp\d*_input$/.test(field) && typeof value === 'number') {
-          temps.push(value)
-        }
-      }
-    }
-  }
-  return temps
-}
-
-function parseSensorsJson(raw: string): { cpuTempC: number | null; gpuTempC: number | null } {
+// Primo chip CPU con temperature: etichetta "Package"/"Tdie"/"Tctl" se c'e',
+// altrimenti media dei sensori come stima. GPU: prima temperatura del
+// primo chip GPU che ne ha una.
+export function parseHwmon(chips: HwmonChip[]): { cpuTempC: number | null; gpuTempC: number | null } {
   let cpuTempC: number | null = null
   let gpuTempC: number | null = null
 
-  try {
-    const data = JSON.parse(raw) as Record<string, Record<string, unknown>>
-    for (const chipName of Object.keys(data)) {
-      const chip = data[chipName]!
-
-      if (CPU_CHIP_RE.test(chipName) && cpuTempC === null) {
-        const packageLabel = Object.keys(chip).find((k) => CPU_LABEL_RE.test(k))
-        if (packageLabel) {
-          const temps = extractTemps({ [packageLabel]: chip[packageLabel] })
-          if (temps.length) cpuTempC = temps[0]!
-        }
-        if (cpuTempC === null) {
-          // Nessuna etichetta "Package"/"Tdie": media di tutti i core come stima
-          const temps = extractTemps(chip)
-          if (temps.length) cpuTempC = temps.reduce((a, b) => a + b, 0) / temps.length
-        }
-      }
-
-      if (GPU_CHIP_RE.test(chipName) && gpuTempC === null) {
-        const temps = extractTemps(chip)
-        if (temps.length) gpuTempC = temps[0]!
-      }
+  for (const chip of chips) {
+    if (chip.temps.length === 0) continue
+    if (cpuTempC === null && CPU_CHIP_RE.test(chip.name)) {
+      const pkg = chip.temps.find((t) => CPU_LABEL_RE.test(t.label))
+      cpuTempC = pkg
+        ? pkg.celsius
+        : chip.temps.reduce((a, t) => a + t.celsius, 0) / chip.temps.length
     }
-  } catch {
-    // `sensors` non installato, o output vuoto/non-JSON: entrambi restano null
+    if (gpuTempC === null && GPU_CHIP_RE.test(chip.name)) {
+      gpuTempC = chip.temps[0]!.celsius
+    }
   }
 
   return { cpuTempC, gpuTempC }
@@ -95,28 +69,16 @@ function parseNvidiaSmi(raw: string): { gpuTempC: number | null; gpuPowerW: numb
 // La GPU NVIDIA si legge da uno stream `nvidia-smi -lms` mentre la
 // dashboard e' aperta (startGpuStream/stopGpuStream); senza stream attivo
 // (es. monitor avvisi in background) `sample` fa una lettura singola.
-// Un programma assente (lm-sensors o nvidia-smi) viene ricordato e non
-// piu' rilanciato.
+// nvidia-smi assente viene ricordato e non piu' rilanciato.
 export function createSensorsSampler() {
   let prevEnergyUj: number | null = null
   let prevTimestamp = 0
 
-  let sensorsMissing = false
   let nvidiaMissing = false
   let gpu: { gpuTempC: number | null; gpuPowerW: number | null } = { gpuTempC: null, gpuPowerW: null }
   let gpuStream: CmdStream | null = null
   let gpuStreamWanted = false
   let gpuBuffer = ''
-
-  async function readSensorsJson(): Promise<string> {
-    if (sensorsMissing) return ''
-    try {
-      return (await runProgram('sensors', ['-j'])).stdout
-    } catch {
-      sensorsMissing = true
-      return ''
-    }
-  }
 
   async function readNvidiaOnce(): Promise<void> {
     if (nvidiaMissing) return
@@ -159,13 +121,13 @@ export function createSensorsSampler() {
   }
 
   async function sample(): Promise<SensorsSnapshot> {
-    const [sensorsRaw, stats] = await Promise.all([
-      readSensorsJson(),
+    const [chips, stats] = await Promise.all([
+      readHwmonTemps().catch((): HwmonChip[] => []),
       readSystemStats(),
       gpuStream ? Promise.resolve() : readNvidiaOnce(),
     ])
 
-    const { cpuTempC, gpuTempC: sensorsGpuTemp } = parseSensorsJson(sensorsRaw)
+    const { cpuTempC, gpuTempC: sensorsGpuTemp } = parseHwmon(chips)
 
     const now = Date.now()
     let cpuPowerW: number | null = null

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useChartScroll } from '@/composables/useChartScroll'
+import { useTweened } from '@/composables/useTweened'
 
 // Linea senza assi per KPI compatti (es. rete in System health).
 const props = withDefaults(defineProps<{
@@ -12,6 +13,9 @@ const props = withDefaults(defineProps<{
 }>(), { height: 34 })
 
 const WIDTH = 300
+
+// Un cambio di scala scorre invece di far saltare tutta la linea.
+const maxShown = useTweened(() => props.max)
 
 const pointCount = () => props.points ?? props.values.length
 
@@ -29,7 +33,7 @@ const d = computed(() => {
   const offset = Math.max(0, n - props.values.length)
   const all = lead === null ? props.values : [lead, ...props.values]
   const first = lead === null ? offset : offset - 1
-  const max = props.max > 0 ? props.max : 1
+  const max = maxShown.value > 0 ? maxShown.value : 1
   return all
     .map((v, i) => {
       const x = ((first + i) * WIDTH) / (n - 1)

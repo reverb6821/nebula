@@ -85,7 +85,7 @@ src/
   main.ts
 src-tauri/
   src/cmd.rs       # run_cmd, run_program, spawn_stream, spawn_program, stop_stream
-  src/stats.rs     # read_system_stats (/proc counters, no process spawn)
+  src/stats.rs     # read_system_stats, read_hwmon_temps, read_filesystems (no process spawn)
   src/lib.rs       # plugins, command registration, exit cleanup
   build.rs         # app command manifest (permissions)
   capabilities/    # permissions granted to the main window
@@ -105,6 +105,9 @@ src-tauri/
   - `spawnStream(cmd, handlers)` keeps a long-running shell process alive and streams its output over a Tauri `Channel`. Same rule: constant strings only.
   - `spawnProgramStream(program, args, handlers)` is the stream variant of `runProgram` (no shell): use it when a long-running command takes data arguments (e.g. `docker logs --follow <id>`).
   - `readSystemStats()` returns the raw text of `/proc/stat`, `meminfo`, `net/dev`, `diskstats`, `loadavg`, `uptime` and RAPL energy, read natively without spawning processes. Use it for live counters instead of `cat` in `runCmd`.
+  - `readHwmonTemps()` returns the `/sys/class/hwmon` chips and temperatures (the data `sensors` reads), without spawning `sensors`.
+  - `readFilesystems()` returns the mounted filesystems with size/avail/used bytes (`/proc/self/mounts` + `statvfs`), instead of `df`.
+- Live samplers use `useSampleLoop` (`@/composables/useSampleLoop`), not `setInterval`/`useIntervalFn`: the next tick starts only after the previous one ends, at a fixed cadence. Views that show the live resources attach to the shared `resources` store (`start`/`stop` for the Overview, `attachMeters` for cards that only show current values) instead of creating their own sampler.
 - Validate arguments before running a command (see `useDockerApi.ts`, `useDaemonAction.ts`, `useProcessApi.ts`): reject values that start with `-` or contain characters the target tool does not accept.
 - Privileged actions use `pkexec` through `runProgram`.
 - Never call `invoke` or Tauri plugin APIs directly from a component, store, or view.

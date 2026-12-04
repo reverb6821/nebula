@@ -1,42 +1,32 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
+import { computed, onMounted, onUnmounted } from 'vue'
+import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { CoreBars } from '@/components/shared'
+import { useResourcesStore } from '@/modules/dashboard/store'
 import { formatBytesDecimal } from '@/modules/dashboard/utils/format'
-import { createSystemMetersSampler } from '../composables/useSystemMeters'
-import type { SystemMeters } from '../composables/useSystemMeters'
 
 // Card "Load" di Processes (source/Processes.dc.html): colonnine per core
-// a sinistra, Memory e Swap con barre a pillola a destra.
+// a sinistra, Memory e Swap con barre a pillola a destra. I valori vengono
+// dallo stesso campionamento della Overview (store resources), che si
+// ferma da solo con la finestra nascosta.
 const { t } = useI18n()
 
-const meters = ref<SystemMeters | null>(null)
-const sample = createSystemMetersSampler()
+const resources = useResourcesStore()
+const { snapshot } = storeToRefs(resources)
 
-async function tick() {
-  const result = await sample()
-  if (result) meters.value = result
-}
-
-const { pause, resume } = useIntervalFn(tick, 1000, { immediate: false })
-
-onMounted(() => { tick(); resume() })
-onUnmounted(pause)
-
-// Finestra nascosta o ridotta a icona: nessun campione finche' non torna visibile.
-const visibility = useDocumentVisibility()
-watch(visibility, (state) => {
-  if (state === 'hidden') pause()
-  else { tick(); resume() }
-})
+let detach: (() => void) | null = null
+onMounted(() => { detach = resources.attachMeters() })
+onUnmounted(() => detach?.())
 
 // Core con id 0-based (cpu0, cpu1...), come quelli della Overview.
-const cores = computed(() => meters.value?.cores ?? [])
+const cores = computed(() => snapshot.value?.cpuCores ?? [])
 
 function pct(used: number, total: number): number {
   return total > 0 ? Math.min(100, (used / total) * 100) : 0
 }
+
+const meters = snapshot
 
 const memPct = computed(() => pct(meters.value?.memUsedBytes ?? 0, meters.value?.memTotalBytes ?? 0))
 const swapPct = computed(() => pct(meters.value?.swapUsedBytes ?? 0, meters.value?.swapTotalBytes ?? 0))
@@ -56,11 +46,11 @@ section(
         span(class="text-subtle-foreground") {{ t('processes.memory') }}
         span(class="font-mono text-13") {{ formatBytesDecimal(meters?.memUsedBytes ?? 0) }} / {{ formatBytesDecimal(meters?.memTotalBytes ?? 0) }}
       div(class="h-2 rounded-full bg-white/6" role="meter" :aria-label="t('processes.memory')" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(memPct)")
-        div(class="h-full rounded-full bg-memory" :style="{ width: `${memPct}%` }")
+        div(class="h-full rounded-full bg-memory transition-[width] duration-700 ease-out" :style="{ width: `${memPct}%` }")
     div(class="flex flex-col gap-1.5")
       div(class="flex justify-between")
         span(class="text-subtle-foreground") {{ t('processes.swap') }}
         span(class="font-mono text-13") {{ formatBytesDecimal(meters?.swapUsedBytes ?? 0) }} / {{ formatBytesDecimal(meters?.swapTotalBytes ?? 0) }}
       div(class="h-2 rounded-full bg-white/6" role="meter" :aria-label="t('processes.swap')" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(swapPct)")
-        div(class="h-full rounded-full bg-caution" :style="{ width: `${swapPct}%` }")
+        div(class="h-full rounded-full bg-caution transition-[width] duration-700 ease-out" :style="{ width: `${swapPct}%` }")
 </template>

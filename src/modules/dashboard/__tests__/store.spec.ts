@@ -4,20 +4,29 @@ import { nextTick, ref } from 'vue'
 import type { ResourcesSnapshot, SensorsSnapshot } from '@/types/resources'
 import { useResourcesStore } from '../store'
 
-let resourceTick: (() => Promise<ResourcesSnapshot | null>) | undefined
+let resourceTick: (() => Promise<void>) | undefined
 
 const pause = vi.fn<() => void>()
-const resume = vi.fn<() => void>()
+// Come useSampleLoop: resume esegue subito un tick.
+const resume = vi.fn<() => void>(() => { void resourceTick?.() })
 // Nuovo ref per test: gli store dei test precedenti restano in ascolto del loro.
 let visibility = ref<DocumentVisibilityState>('visible')
 
 vi.mock('@vueuse/core', () => ({
   useDocumentVisibility: () => visibility,
-  useIntervalFn: (callback: () => Promise<void>) => {
-    resourceTick = callback as unknown as () => Promise<ResourcesSnapshot | null>
+}))
+
+vi.mock('@/composables/useSampleLoop', () => ({
+  useSampleLoop: (callback: () => Promise<void>) => {
+    resourceTick = callback
     return { pause, resume }
   },
 }))
+
+// I sensori si leggono fuori dal tick: si lasciano finire le promesse.
+async function flush() {
+  for (let i = 0; i < 5; i++) await Promise.resolve()
+}
 
 vi.mock('../composables/useResourcesApi', () => ({
   createResourcesSampler: vi.fn<typeof import('../composables/useResourcesApi')['createResourcesSampler']>(
@@ -93,6 +102,7 @@ describe('useResourcesStore', () => {
     const trigger = resourceTick!
     await trigger()
     await trigger()
+    await flush()
     expect(store.cpuOverallHistory).toHaveLength(3)
     expect(store.cpuTempHistory).toEqual([55])
     expect(store.gpuPowerAvg).toBe(40)
@@ -116,7 +126,10 @@ describe('useResourcesStore', () => {
     await Promise.resolve()
     await Promise.resolve()
     const trigger = resourceTick!
-    for (let i = 0; i < 65; i++) await trigger()
+    for (let i = 0; i < 65; i++) {
+      await trigger()
+      await flush()
+    }
 
     expect(store.cpuOverallHistory).toHaveLength(60)
     expect(store.sensorsUnavailable).toBe(true)
@@ -149,6 +162,57 @@ describe('useResourcesStore', () => {
     visibility.value = 'visible'
     await nextTick()
     expect(startGpuStream).toHaveBeenCalledTimes(2)
+  })
+
+  it('shares sampling with meter viewers without histories or sensors', async () => {
+    const { createResourcesSampler } = await import('../composables/useResourcesApi')
+    const { createSensorsSampler } = await import('../composables/useSensorsApi')
+    vi.mocked(createResourcesSampler).mockReturnValue(vi.fn().mockResolvedValue(snapshot))
+    const sampler = sensorsSampler(sensors)
+    vi.mocked(createSensorsSampler).mockReturnValue(sampler)
+
+    const store = useResourcesStore()
+    const detachA = store.attachMeters()
+    const detachB = store.attachMeters()
+    await flush()
+    expect(resume).toHaveBeenCalledOnce()
+    expect(store.snapshot).toEqual(snapshot)
+    for (let i = 0; i < 3; i++) await resourceTick!()
+    await flush()
+    expect(store.cpuOverallHistory).toEqual([])
+    expect(sampler.sample).not.toHaveBeenCalled()
+    expect(startGpuStream).not.toHaveBeenCalled()
+
+    // La Overview si aggiunge e se ne va: il campionamento resta per le card.
+    store.start()
+    expect(startGpuStream).toHaveBeenCalledOnce()
+    store.stop()
+    expect(stopGpuStream).toHaveBeenCalledOnce()
+    expect(pause).not.toHaveBeenCalled()
+
+    detachA()
+    detachA()
+    expect(pause).not.toHaveBeenCalled()
+    detachB()
+    expect(pause).toHaveBeenCalledOnce()
+  })
+
+  it('reuses the live snapshot for the alert monitor while sampling', async () => {
+    const { createResourcesSampler } = await import('../composables/useResourcesApi')
+    const { createSensorsSampler } = await import('../composables/useSensorsApi')
+    const sample = vi.fn<() => Promise<ResourcesSnapshot | null>>().mockResolvedValue(snapshot)
+    vi.mocked(createResourcesSampler).mockReturnValue(sample)
+    vi.mocked(createSensorsSampler).mockReturnValue(sensorsSampler(sensors))
+
+    const store = useResourcesStore()
+    const detach = store.attachMeters()
+    await flush()
+    await expect(store.collectResourcesNow()).resolves.toEqual(snapshot)
+    expect(sample).toHaveBeenCalledOnce()
+
+    detach()
+    await store.collectResourcesNow()
+    expect(sample).toHaveBeenCalledTimes(2)
   })
 
   it('does not start sampling while the window is hidden', async () => {

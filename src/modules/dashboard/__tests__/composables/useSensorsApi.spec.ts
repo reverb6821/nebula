@@ -1,20 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  readHwmonTemps,
   readSystemStats,
   runProgram,
   spawnStream,
   type CmdResult,
+  type HwmonChip,
   type StreamHandlers,
   type SystemStatsRaw,
 } from '@/composables/useNativeCmd'
 import { createSensorsSampler } from '../../composables/useSensorsApi'
 
 vi.mock('@/composables/useNativeCmd', () => ({
+  readHwmonTemps: vi.fn<typeof import('@/composables/useNativeCmd')['readHwmonTemps']>(),
   readSystemStats: vi.fn<typeof import('@/composables/useNativeCmd')['readSystemStats']>(),
   runProgram: vi.fn<typeof import('@/composables/useNativeCmd')['runProgram']>(),
   spawnStream: vi.fn<typeof import('@/composables/useNativeCmd')['spawnStream']>(),
 }))
 
+const mockedReadHwmon = vi.mocked(readHwmonTemps)
 const mockedReadStats = vi.mocked(readSystemStats)
 const mockedRunProgram = vi.mocked(runProgram)
 const mockedSpawnStream = vi.mocked(spawnStream)
@@ -28,13 +32,17 @@ function ok(stdout: string): CmdResult {
   return { stdout, stderr: '', exitCode: 0 }
 }
 
-// sensors -j e nvidia-smi one-shot, in base al programma richiesto.
-function programs(sensors: string, nvidia: string | Error) {
-  mockedRunProgram.mockImplementation(async (program) => {
-    if (program === 'sensors') return ok(sensors)
+// Chip hwmon letti dal backend e nvidia-smi one-shot.
+function sources(chips: HwmonChip[], nvidia: string | Error) {
+  mockedReadHwmon.mockResolvedValue(chips)
+  mockedRunProgram.mockImplementation(async () => {
     if (nvidia instanceof Error) throw nvidia
     return ok(nvidia)
   })
+}
+
+function chip(name: string, temps: [string, number][]): HwmonChip {
+  return { name, temps: temps.map(([label, celsius]) => ({ label, celsius })) }
 }
 
 const NULLS = { cpuTempC: null, gpuTempC: null, cpuPowerW: null, gpuPowerW: null }
@@ -44,17 +52,16 @@ describe('createSensorsSampler', () => {
     vi.clearAllMocks()
     nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1000)
     mockedReadStats.mockResolvedValue(stats())
+    mockedReadHwmon.mockResolvedValue([])
   })
 
   it('prefers package CPU temperature and NVIDIA GPU readings', async () => {
-    programs(
-      JSON.stringify({
-        coretemp: {
-          'Package id 0': { temp1_input: 58 },
-          Core0: { temp2_input: 62 },
-        },
-        amdgpu: { edge: { temp1_input: 48 } },
-      }),
+    sources(
+      [
+        chip('nvme', [['Composite', 40]]),
+        chip('coretemp', [['Core 0', 62], ['Package id 0', 58]]),
+        chip('amdgpu', [['edge', 48]]),
+      ],
       '67, 42.5',
     )
 
@@ -64,11 +71,29 @@ describe('createSensorsSampler', () => {
       cpuPowerW: null,
       gpuPowerW: 42.5,
     })
-    expect(mockedRunProgram).toHaveBeenCalledWith('sensors', ['-j'])
+    expect(mockedRunProgram).not.toHaveBeenCalledWith('sensors', expect.anything())
+  })
+
+  it('averages CPU sensors without a package label and uses the hwmon GPU', async () => {
+    sources(
+      [
+        chip('k10temp', []),
+        chip('zenpower', [['temp1', 50], ['temp2', 60]]),
+        chip('amdgpu', [['edge', 48], ['junction', 55]]),
+      ],
+      new Error('failed to run command'),
+    )
+
+    await expect(createSensorsSampler().sample()).resolves.toEqual({
+      cpuTempC: 55,
+      gpuTempC: 48,
+      cpuPowerW: null,
+      gpuPowerW: null,
+    })
   })
 
   it('calculates RAPL power from consecutive energy readings', async () => {
-    programs('{}', '')
+    sources([], '')
     mockedReadStats
       .mockResolvedValueOnce(stats('1000000'))
       .mockResolvedValueOnce(stats('3000000'))
@@ -83,24 +108,25 @@ describe('createSensorsSampler', () => {
     mockedReadStats
       .mockResolvedValueOnce(stats('5000000'))
       .mockResolvedValueOnce(stats('1000000'))
-    programs('{invalid', 'bad, N/A')
+    sources([], 'bad, N/A')
+    mockedReadHwmon.mockRejectedValue(new Error('not allowed'))
 
     const { sample } = createSensorsSampler()
     await expect(sample()).resolves.toEqual(NULLS)
     await expect(sample()).resolves.toEqual(NULLS)
   })
 
-  it('stops launching programs that are not installed', async () => {
+  it('stops launching nvidia-smi when it is not installed', async () => {
     mockedRunProgram.mockRejectedValue(new Error('failed to run command'))
 
     const { sample } = createSensorsSampler()
     await expect(sample()).resolves.toEqual(NULLS)
     await sample()
-    expect(mockedRunProgram).toHaveBeenCalledTimes(2) // sensors + nvidia-smi, una volta sola
+    expect(mockedRunProgram).toHaveBeenCalledOnce()
   })
 
   it('reads the GPU from the nvidia-smi stream instead of one-shot calls', async () => {
-    programs('{}', '10, 1')
+    sources([], '10, 1')
     let handlers: StreamHandlers = {}
     const stop = vi.fn<() => Promise<void>>().mockResolvedValue()
     mockedSpawnStream.mockImplementation(async (_cmd, h) => {

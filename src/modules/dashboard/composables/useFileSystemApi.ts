@@ -1,4 +1,4 @@
-import { runCmd } from '@/composables/useNativeCmd'
+import { readFilesystems, type MountUsage } from '@/composables/useNativeCmd'
 import type { FsEntry } from '@/types/resources'
 
 // Filesystem "non reali" da escludere dalla tabella (tmpfs, mount di
@@ -19,42 +19,37 @@ function isAppImageMount(target: string, fsType: string): boolean {
   return target.startsWith('/tmp/.mount_') || /^fuse\..*appimage/i.test(fsType)
 }
 
+// Lo stesso filesystem montato piu' volte (bind mount, mount impilati)
+// compare una sola volta, con il punto di montaggio piu' corto: la stessa
+// scelta di `df`.
+function dedupeByDevice(mounts: MountUsage[]): MountUsage[] {
+  const byDev = new Map<string, MountUsage>()
+  for (const m of mounts) {
+    const key = m.dev === 0 ? `${m.source}\0${m.target}` : String(m.dev)
+    const seen = byDev.get(key)
+    if (!seen || m.target.length < seen.target.length) byDev.set(key, m)
+  }
+  return [...byDev.values()]
+}
+
 export async function listFilesystems(): Promise<FsEntry[]> {
-  const { stdout, exitCode } = await runCmd(
-    'df -B1 --output=source,target,fstype,size,avail,used 2>/dev/null',
-  )
-  if (exitCode !== 0) {
+  let mounts: MountUsage[]
+  try {
+    mounts = await readFilesystems()
+  } catch {
     throw new Error('Unable to read file systems')
   }
-  if (!stdout.trim()) return []
 
-  const lines = stdout.trim().split('\n').slice(1) // salta l'header di df
-
-  return lines
-    .map((line): FsEntry | null => {
-      // NB: se un mountpoint contiene spazi, questo split lo spezza in modo
-      // scorretto — limite noto dello split su whitespace dell'output di df.
-      const cols = line.trim().split(/\s+/)
-      if (cols.length < 6) return null
-
-      const [source, target, fsType, sizeStr, availStr, usedStr] = cols
-      if (!source || !fsType || FS_BLOCKLIST.has(fsType)) return null
-      if (isAppImageMount(target ?? '', fsType)) return null
-
-      const totalBytes = parseInt(sizeStr ?? '0', 10) || 0
-      const availBytes = parseInt(availStr ?? '0', 10) || 0
-      const usedBytes = parseInt(usedStr ?? '0', 10) || 0
-      if (totalBytes === 0) return null
-
-      return {
-        device: source,
-        mount: target ?? '?',
-        fsType,
-        totalBytes,
-        availBytes,
-        usedBytes,
-        usedPercent: (usedBytes / totalBytes) * 100,
-      }
-    })
-    .filter((e): e is FsEntry => e !== null)
+  return dedupeByDevice(mounts)
+    .filter((m) => m.source && !FS_BLOCKLIST.has(m.fsType) && !isAppImageMount(m.target, m.fsType))
+    .filter((m) => m.totalBytes > 0)
+    .map((m): FsEntry => ({
+      device: m.source,
+      mount: m.target,
+      fsType: m.fsType,
+      totalBytes: m.totalBytes,
+      availBytes: m.availBytes,
+      usedBytes: m.usedBytes,
+      usedPercent: (m.usedBytes / m.totalBytes) * 100,
+    }))
 }

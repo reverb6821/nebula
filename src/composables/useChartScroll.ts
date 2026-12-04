@@ -30,6 +30,13 @@ export function isShiftedByOne(prev: readonly number[], curr: readonly number[],
   return true
 }
 
+function sameSeries(a: readonly number[][], b: readonly number[][]): boolean {
+  return a.length === b.length && a.every((values, i) => {
+    const other = b[i]!
+    return values === other || (values.length === other.length && values.every((v, j) => v === other[j]))
+  })
+}
+
 export function clampDuration(intervalMs: number): number {
   if (!Number.isFinite(intervalMs) || intervalMs <= 0) return DEFAULT_DURATION_MS
   return Math.min(MAX_DURATION_MS, Math.max(MIN_DURATION_MS, intervalMs))
@@ -51,6 +58,10 @@ export function useChartScroll(
   let frame = 0
 
   watch(series, (curr, prev) => {
+    // Stessi valori in array nuovi (es. un `.slice()` rieseguito a ogni
+    // render del genitore): nessun campione nuovo, lo scorrimento in corso
+    // non va interrotto.
+    if (prev !== undefined && sameSeries(prev, curr)) return
     cancelAnimationFrame(frame)
     const now = performance.now()
     const n = points()

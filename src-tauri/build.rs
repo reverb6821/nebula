@@ -10,6 +10,8 @@ fn main() {
             "spawn_program",
             "stop_stream",
             "read_system_stats",
+            "read_hwmon_temps",
+            "read_filesystems",
         ]),
     ))
     .expect("failed to run tauri-build");

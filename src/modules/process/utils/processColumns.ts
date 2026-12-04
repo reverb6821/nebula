@@ -134,7 +134,7 @@ export function createProcessColumns(
         h('span', { class: 'flex min-w-[120px] items-center gap-2.5' }, [
           h('span', { class: 'h-[5px] flex-1 rounded-full bg-white/5', 'aria-hidden': 'true' }, [
             h('span', {
-              class: `block h-full rounded-full ${cpuBarClass(row.original.cpuPercent)}`,
+              class: `block h-full rounded-full transition-[width,background-color] duration-700 ease-out ${cpuBarClass(row.original.cpuPercent)}`,
               style: { width: `${Math.min(100, row.original.cpuPercent)}%` },
             }),
           ]),
