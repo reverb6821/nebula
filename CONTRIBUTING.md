@@ -7,7 +7,8 @@ handoff.
 ## Local setup
 
 Install Git, Bun 1.4.0 or a compatible Bun release, Node.js
-`^22.18.0 || >=24.12.0`, the Neutralino CLI, and git-flow-next.
+`^22.18.0 || >=24.12.0`, Rust (stable, through rustup), the Tauri system
+libraries listed in the README, and git-flow-next.
 
 Clone the repository and install dependencies from the repository root:
 
@@ -26,42 +27,61 @@ branch operations use the repository's shared workflow.
 
 ### Browser development
 
-Start the Vite client from the repository root:
+Start the Vite dev server from the repository root:
 
 ```bash
-bun --cwd=client run dev
+bun run dev
 ```
 
-This mode is useful for browser-based UI work and client-side development.
+This mode is useful for browser-based UI work. Native calls are mocked and
+return empty results.
 
 ### Desktop development
 
-Start the Neutralino desktop runtime from the repository root:
+Start the Tauri app from the repository root:
 
 ```bash
-neu run
+bun tauri dev
 ```
 
-Use the desktop runtime when testing native APIs, operating-system commands,
-filesystem access, or window behavior. Native calls must use the existing
-`useNeutralinoCmd` composable and must remain guarded when the application runs
-outside Neutralino.
+Use the desktop app when testing native APIs, operating-system commands,
+filesystem access, notifications, or window behavior.
+
+Native code follows these rules:
+
+- Operating-system commands go through `@/composables/useNativeCmd`, never
+  through `invoke` directly from a component, store or view.
+- Any argument that comes from data (container ids, service names, pids,
+  user input) is passed with `runProgram(program, args)`, which runs the
+  program without a shell. Never interpolate data into a `runCmd` or
+  `spawnStream` string: those run through `sh -c`. Validate the arguments too,
+  as `useDockerApi.ts`, `useDaemonAction.ts` and `useProcessApi.ts` do.
+- Native calls stay guarded with `isTauri()` so the browser mode keeps
+  working.
+- A new Rust command must be listed in `src-tauri/build.rs` and granted in
+  `src-tauri/capabilities/default.json`. A new plugin API needs its permission
+  in the same capability, with the narrowest scope that works.
+- New external resources need a change to the content security policy in
+  `src-tauri/tauri.conf.json`. Check the release build, because `tauri dev`
+  does not apply the policy on Linux.
 
 ## Validation before a pull request
 
 Run the relevant checks from the repository root:
 
 ```bash
-bun --cwd=client run type-check
-bun --cwd=client run lint
-bun --cwd=client run test:unit -- --run
-bun --cwd=client run test:e2e
-bun --cwd=client run build
+bun run type-check
+bun run lint
+bun run test:unit -- --run
+bun run test:e2e
+bun run build
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets
+cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
 Playwright may require browser installation on a new machine. Desktop-only
-behavior must be tested with `neu run`; browser-only tests cannot provide
-Neutralino runtime coverage.
+behavior must be tested with `bun tauri dev`; browser-only tests cannot
+provide native runtime coverage.
 
 ## Commit messages
 
@@ -74,18 +94,23 @@ chore, docs, ticket, feat, fix, perf, refactor, revert, style
 Use one of the repository scopes:
 
 ```text
-client, neutralino, extensions, config, deps, release
+client, tauri, config, deps, release
 ```
+
+Use `client` for the Vue frontend and `tauri` for `src-tauri/` (Rust backend,
+capabilities, bundle configuration).
 
 Examples:
 
 ```text
 feat(client): add process filter
-fix(neutralino): guard native command execution
+fix(tauri): kill child processes when a stream stops
 docs(release): document release handoff
 ```
 
-Husky runs lint-staged before commits and Commitlint on commit messages.
+Husky installs the Git hooks on `bun install`. The pre-commit hook runs
+lint-staged (ESLint on staged TypeScript and Vue files, rustfmt on staged Rust
+files) and the commit-msg hook runs Commitlint.
 
 ## Branch workflow
 
@@ -130,6 +155,11 @@ for version updates and tag creation, so run the existing release workflow only
 after the reviewed change is ready and do not create a second tag through
 git-flow-next.
 
+Run `bun run release` on `main`. It bumps the version in `package.json` (Tauri
+reads the app version from there), updates `src-tauri/Cargo.toml` and
+`src-tauri/Cargo.lock` to match, commits `chore(release): v<version>` and
+creates the `v<version>` tag.
+
 ### Hotfix branches
 
 Start an urgent production fix from `main`:
@@ -151,7 +181,7 @@ Pull Requests should include:
 - A linked issue when one exists.
 - The validation commands that were run and their results.
 - Screenshots or recordings when UI behavior changes.
-- Any Neutralino runtime, platform, or permission requirements.
+- Any new Tauri permission, capability, plugin, or platform requirement.
 
 Keep unrelated refactors out of feature Pull Requests. Update the relevant
 documentation when commands, workflows, or public contributor behavior
@@ -168,23 +198,23 @@ git flow config sync
 git flow config status
 ```
 
-### Neutralino APIs are unavailable
+### Native calls fail or return nothing
 
-Run the application with `neu run` instead of only using the Vite browser
-server. Confirm that the required API is present in
-`neutralino.config.json` and that native calls are guarded outside the desktop
-runtime.
+Run the application with `bun tauri dev` instead of only using the Vite
+browser server. If `invoke` rejects with a permission error, the command or
+plugin API is missing from `src-tauri/capabilities/default.json` (and, for an
+app command, from `src-tauri/build.rs`).
 
 ### Playwright browsers are missing
 
 Install the browsers required by the local Playwright setup, then rerun:
 
 ```bash
-bun --cwd=client run test:e2e
+bun run test:e2e
 ```
 
 ### A native command fails
 
 Inspect the command's stderr and the user-visible error path. Native command
 failures must not be treated as successful empty results, and privileged
-operations must follow the existing Neutralino command conventions.
+operations use `pkexec` through `runProgram`, never through a shell string.

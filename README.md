@@ -5,9 +5,10 @@ usage, running processes and systemd services, and manages Docker containers
 and images. An alert center watches the system in the background and reports
 problems such as failed services or resource pressure.
 
-The interface follows GNOME and libadwaita conventions ("Graphite Adwaita"
-design), so it feels at home on Fedora, Nobara and other GNOME desktops. The
-app is built with Vue 3 and runs as a native window through Neutralinojs.
+The interface uses the "Modern" design (floating panels, a dark backdrop and
+pill-shaped controls, see `DESIGN.md`) and feels at home on Fedora, Nobara and
+other GNOME desktops. The
+app is built with Vue 3 and runs as a native window through Tauri 2.
 
 ![Overview](docs/screenshots/overview.png)
 
@@ -32,7 +33,12 @@ app is built with Vue 3 and runs as a native window through Neutralinojs.
   Alerts page always show the same count.
 - **Preferences**: English and Italian, five accent colors, text size, line
   spacing, interface font, reduced motion and high contrast.
-- **Works offline**: fonts and assets ship with the app.
+- **Global search**: Ctrl K searches processes, services and containers from
+  any page.
+- **Privacy & security**: a page under Preferences explains what Nebula
+  reads, what it stores and which actions change the system.
+- **Works offline**: fonts and assets ship with the app, and the content
+  security policy blocks every external resource.
 
 ## Screenshots
 
@@ -44,7 +50,9 @@ app is built with Vue 3 and runs as a native window through Neutralinojs.
 | --- | --- |
 | ![Docker](docs/screenshots/docker.png) | ![Alerts](docs/screenshots/alerts.png) |
 
-![Preferences](docs/screenshots/preferences.png)
+| Preferences | Privacy & security |
+| --- | --- |
+| ![Preferences](docs/screenshots/preferences.png) | ![Privacy & security](docs/screenshots/privacy.png) |
 
 The screenshots were taken with sample data.
 
@@ -55,37 +63,53 @@ The screenshots were taken with sample data.
 | Frontend | Vue 3 (Composition API, `<script setup>`, Pug templates), TypeScript |
 | UI | Tailwind CSS v4, shadcn-vue, Reka UI, Lucide icons |
 | State and data | Pinia, Pinia Colada, vue-i18n |
-| Desktop runtime | Neutralinojs |
-| Tooling | Bun workspaces, Vite, Vitest, Playwright, oxlint, ESLint |
+| Desktop runtime | Tauri 2 (Rust), WebKitGTK on Linux |
+| Tooling | Bun, Vite, Vitest, Playwright, oxlint, ESLint, Cargo |
 
 ## Repository layout
 
 | Path | Purpose |
 | --- | --- |
-| `client/` | Vue 3 and Vite frontend (see [client/README.md](client/README.md)) |
-| `bin/` | Neutralino runtime binaries for each platform |
-| `design/nebula-handoff/` | Design specification, theme tokens and static previews |
+| `src/` | Vue 3 frontend (views, stores, composables, UI components) |
+| `public/` | Static frontend assets |
+| `e2e/` | Playwright end-to-end tests |
+| `src-tauri/` | Tauri shell: Rust backend, configuration, capabilities, icons |
+| `src-tauri/src/cmd.rs` | Native command execution used by the frontend |
 | `docs/screenshots/` | Screenshots used in this README |
-| `neutralino.config.json` | Neutralino desktop runtime configuration |
+| `packaging/linux/` | freedesktop icons and `.desktop` entry for testing a local build |
+| `DESIGN.md` | Design guidelines for the user interface |
+| `MIGRATION.md` | Notes on the migration from Neutralinojs to Tauri 2 |
 | `CONTRIBUTING.md` | Contributor workflow and development standards |
+| `PRIVACY.md` | What the app reads, stores and changes, network use and disclaimer |
 
 ## Requirements
 
-- WebKitGTK 4.1 (`webkit2gtk4.1` on Fedora, `libwebkit2gtk-4.1-0` on Debian
-  and Ubuntu), used by Neutralino to draw the window.
+To run Nebula Dock:
+
 - Linux with systemd. Docker is optional: the Docker page shows a notice
   when the engine is not reachable.
+- WebKitGTK 4.1 (`webkit2gtk4.1` on Fedora, `libwebkit2gtk-4.1-0` on Debian
+  and Ubuntu). The `.deb` and `.rpm` packages install it as a dependency.
+- polkit with `pkexec`. Actions that need root privileges, such as stopping a
+  service or ending another user's process, ask for authentication through it.
 - Optional: `lm-sensors` for temperatures, and RAPL (Intel) or `nvidia-smi`
   for power readings.
-- Actions that need root privileges, such as stopping a service or ending
-  another user's process, ask for authentication through polkit (`pkexec`).
 
 To build from source you also need:
 
 - Git
 - Bun 1.4.0 or a compatible release
-- Node.js `^22.18.0 || >=24.12.0` for the client toolchain
-- The Neutralino CLI (`neu`)
+- Node.js `^22.18.0 || >=24.12.0` for the frontend toolchain
+- Rust (stable, 1.85 or newer) installed with [rustup](https://rustup.rs)
+- The Tauri system libraries. On Fedora:
+
+  ```bash
+  sudo dnf install webkit2gtk4.1-devel librsvg2-devel
+  sudo dnf group install c-development
+  ```
+
+  For other distributions see the
+  [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
 - [git-flow-next](https://github.com/gittower/git-flow-next), installed as
   the external `git flow` command, if you plan to contribute
 
@@ -97,76 +121,47 @@ Install the dependencies from the repository root:
 bun install
 ```
 
-Run the desktop app with Neutralino:
+Run the desktop app in development mode (Vite with hot reload, and the Rust
+backend rebuilt on change):
 
 ```bash
-neu run
+bun tauri dev
 ```
 
 Or run only the frontend in a browser:
 
 ```bash
-bun --cwd=client run dev
+bun run dev
 ```
 
 In a browser the native calls are mocked, so the pages load but show no
-system data. Use `neu run` for anything that depends on Neutralino APIs.
+system data, and preferences are kept in `localStorage`. Use `bun tauri dev`
+for anything that depends on the native backend.
 
 ## Production build
 
-The production build type-checks and bundles the client, then packages it
-with Neutralino. The client files are embedded in each binary, so the app is a
-single executable with no separate `resources.neu` file.
-
-From the repository root:
-
 ```bash
 bun install
-bun run build:prod
+bun tauri build
 ```
 
-`build:prod` runs these two steps, which you can also run by hand:
-
-```bash
-bun --cwd=client run build                  # type-check and Vite build into client/dist/
-neu build --release --embed-resources       # package the binaries into dist/
-```
-
-The output goes to `dist/`:
+`tauri build` runs `bun run build` (type check and Vite build into `dist/`),
+compiles the Rust backend in release mode with the frontend embedded, and
+creates the Linux packages:
 
 | Path | Content |
 | --- | --- |
-| `dist/nebula-dock/nebula-dock-linux_x64` | Linux x86_64 |
-| `dist/nebula-dock/nebula-dock-linux_arm64` | Linux ARM64 |
-| `dist/nebula-dock/nebula-dock-linux_armhf` | Linux ARMv7 |
-| `dist/nebula-dock/nebula-dock-mac_x64`, `-mac_arm64`, `-mac_universal` | macOS |
-| `dist/nebula-dock/nebula-dock-win_x64.exe` | Windows x86_64 |
-| `dist/nebula-dock-release.zip` | All the binaries above in one archive |
+| `src-tauri/target/release/nebula-dock` | Standalone executable |
+| `src-tauri/target/release/bundle/deb/` | Debian and Ubuntu package |
+| `src-tauri/target/release/bundle/rpm/` | Fedora and openSUSE package |
+| `src-tauri/target/release/bundle/appimage/` | AppImage |
 
-Run the Linux build:
+To build only some formats, pass them explicitly, for example
+`bun tauri build --bundles appimage`.
 
-```bash
-./dist/nebula-dock/nebula-dock-linux_x64
-```
-
-### AppImage
-
-To build an AppImage that you can open with Gear Lever or any AppImage
-launcher:
-
-```bash
-bun run build:appimage
-```
-
-This runs `build:prod` and then `scripts/build-appimage.sh`, which writes
-`dist/Nebula_Dock-<version>-<arch>.AppImage` (x86_64 or aarch64, matching the
-build machine). The script uses `appimagetool` from your `PATH`. If it is not
-installed, the script downloads it once into `~/.cache/nebula-dock/`.
-
-The AppImage does not bundle WebKitGTK: the target system needs
-`webkit2gtk4.1` (Fedora) or `libwebkit2gtk-4.1-0` (Debian, Ubuntu). Settings,
-logs and pinned items are stored in `~/.local/share/nebula-dock/`, because the
-AppImage itself is read-only.
+The AppImage bundles the libraries it needs except the system tools Nebula
+Dock calls (`systemctl`, `pkexec`, `docker`). Settings and pinned items are
+stored in `~/.local/share/com.nebula.dock/nebula.json`.
 
 Nebula Dock reads system data through `systemctl`, `/proc` and the Docker
 CLI, so only the Linux builds are fully functional today.
@@ -175,14 +170,16 @@ CLI, so only the Linux builds are fully functional today.
 
 | Command | Purpose |
 | --- | --- |
-| `bun run build:prod` | Build the client and package the release binaries into `dist/` |
-| `bun run build:appimage` | Build the release binaries, then the Linux AppImage |
+| `bun tauri dev` | Run the desktop app in development mode |
+| `bun tauri build` | Build the release executable and the Linux packages |
+| `bun run dev` | Run only the frontend in a browser |
+| `bun run build` | Type-check and build the frontend into `dist/` |
+| `bun run type-check` | Run Vue and TypeScript type checking |
+| `bun run lint` | Run oxlint and ESLint |
+| `bun run test:unit` | Run the Vitest unit tests |
+| `bun run test:e2e` | Run the Playwright end-to-end tests |
+| `cargo test --manifest-path src-tauri/Cargo.toml` | Run the Rust tests |
 | `bun run release` | Start the Release-it release workflow |
-| `bun --cwd=client run build` | Type-check and build the client |
-| `bun --cwd=client run type-check` | Run Vue and TypeScript type checking |
-| `bun --cwd=client run lint` | Run oxlint and ESLint |
-| `bun --cwd=client run test:unit` | Run the Vitest unit tests |
-| `bun --cwd=client run test:e2e` | Run the Playwright end-to-end tests |
 
 ## Contributing
 
@@ -197,8 +194,14 @@ Create `feature/*`, `release/*` and `hotfix/*` branches with git-flow-next and
 open a pull request for every change. Commits follow Conventional Commits and
 are checked by commitlint.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow and
-[client/README.md](client/README.md) for frontend conventions.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
+
+## Privacy
+
+Nebula Dock runs entirely on your computer: no telemetry, no account and no
+network connections of its own. See [PRIVACY.md](PRIVACY.md) for what it
+reads and stores, the actions that change your system, and the disclaimer.
+Nebula Dock is not affiliated with Docker, Inc.
 
 ## License
 

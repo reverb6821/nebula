@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <defs>
+    <mask id="nbs-core" maskUnits="userSpaceOnUse" x="0" y="0" width="16" height="16"><rect width="16" height="16" fill="#fff"/><path d="M 14.40 5.42 A 6.9 3.5 -22 0 1 1.60 10.58" fill="none" stroke="#000" stroke-width="2.5"/></mask>
+    <mask id="nbs-ring" maskUnits="userSpaceOnUse" x="0" y="0" width="16" height="16"><rect width="16" height="16" fill="#fff"/><rect x="11.52" y="4.93" width="5.2" height="5.2" rx="1.5" fill="#000" transform="rotate(-22 14.12 7.53)"/></mask>
+  </defs>
+  <circle cx="8" cy="8" r="3.4" fill="#2e3436" mask="url(#nbs-core)"/>
+  <g fill="none" stroke="#2e3436" stroke-width="1.4" stroke-linecap="round" mask="url(#nbs-ring)">
+    <path d="M 1.60 10.58 A 6.9 3.5 -22 0 1 14.40 5.42" opacity="0.5"/>
+    <path d="M 14.40 5.42 A 6.9 3.5 -22 0 1 1.60 10.58"/>
+  </g>
+  <rect x="12.42" y="5.83" width="3.4" height="3.4" rx="0.8" fill="#2e3436" transform="rotate(-22 14.12 7.53)"/>
+</svg>
