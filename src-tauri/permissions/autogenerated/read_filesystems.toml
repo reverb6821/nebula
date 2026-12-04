@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-filesystems"
+description = "Enables the read_filesystems command without any pre-configured scope."
+commands.allow = ["read_filesystems"]
+
+[[permission]]
+identifier = "deny-read-filesystems"
+description = "Denies the read_filesystems command without any pre-configured scope."
+commands.deny = ["read_filesystems"]

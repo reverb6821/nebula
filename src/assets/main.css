@@ -1,0 +1,224 @@
+/*
+ * Nebula - tema "Modern" (Tailwind v4 + shadcn-vue).
+ * Sorgente: design/nebula-handoff/theme.css. App dark-first: <html class="dark">.
+ * Font serviti in locale via @fontsource (l'app deve funzionare offline).
+ */
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+:root,
+.dark {
+  /* superfici */
+  --background: #101015;               /* finestra (con bagliore radiale, vedi .nebula-backdrop) */
+  --foreground: #ffffff;
+  --card: #1a1a22;                     /* card a riquadri, raggio 22px */
+  --card-foreground: #ffffff;
+  --popover: #24242e;                  /* popover, barra azioni flottante */
+  --popover-foreground: #ffffff;
+  --muted: rgb(255 255 255 / 0.03);    /* righe/sottocard dentro una card */
+  --muted-foreground: #8e8ea0;         /* testo secondario: >=4.5:1 su --card */
+  --secondary: rgb(255 255 255 / 0.07);/* pulsanti tonali */
+  --secondary-foreground: #ffffff;
+  --accent: rgb(255 255 255 / 0.07);   /* hover */
+  --accent-foreground: #ffffff;
+  --subtle-foreground: #c9c9d6;        /* testo normale su sfondo scuro, voci sidebar */
+  --border: rgb(255 255 255 / 0.05);
+  --input: rgb(255 255 255 / 0.04);
+  --ring: #a9b4ff;
+
+  /* accento (default lavanda dal logo; vedi [data-accent]) */
+  --primary: #7b8cff;
+  --primary-foreground: #0d0f2a;       /* testo SU pulsanti pieni accento */
+  --primary-text: #a9b4ff;             /* accento come testo, linee grafici, voce attiva */
+
+  /* stati */
+  --destructive: #ff6b5a;
+  --destructive-foreground: #1a0703;
+  --destructive-text: #ffb4ab;
+  --destructive-icon: #ff8a7a;
+  --success: #7ee2a8;
+  --warning: #f6d32d;
+  --warning-text: #f9e27d;
+  --caution: #ffc06a;                  /* disco, valori alti, upload/write */
+  --memory: #c4a7ff;
+  --idle: #5e5e6e;
+  --chart-1: var(--primary-text);
+  --chart-2: var(--caution);
+  --chart-3: var(--success);
+  --chart-4: var(--memory);
+
+  /* sidebar flottante */
+  --sidebar: #17171e;
+  --sidebar-foreground: #c9c9d6;
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: rgb(255 255 255 / 0.04);
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgb(255 255 255 / 0.05);
+  --sidebar-ring: var(--ring);
+
+  --radius: 1.375rem;                  /* 22px card */
+
+  /* preferenze utente (scritte da modules/settings/store.ts) */
+  --app-font-family: var(--font-sans);
+  --app-font-size: 16px;
+  --app-line-height: 1.5;
+}
+
+[data-accent="blue"]   { --primary: #3584e4; --primary-text: #7fb0ee; --primary-foreground: #ffffff; }
+[data-accent="violet"] { --primary: #c061cb; --primary-text: #d696dd; --primary-foreground: #ffffff; }
+[data-accent="green"]  { --primary: #2ec27e; --primary-text: #7dd8ad; --primary-foreground: #04170d; }
+[data-accent="orange"] { --primary: #ffa348; --primary-text: #ffc289; --primary-foreground: #241000; }
+
+/* High contrast (DESIGN.md 6) */
+
+html.high-contrast {
+  --border: rgb(255 255 255 / 0.18);
+  --muted-foreground: #c9c9d6;
+  --sidebar-border: rgb(255 255 255 / 0.18);
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", "Inter", "Adwaita Sans", "Cantarell", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Adwaita Mono", ui-monospace, monospace;
+
+  /* Scala tipografica del design in rem (16px = Text size "Default"),
+     cosi' anche i valori non standard seguono la preferenza utente. */
+  --text-3xs: 0.5625rem;   /* 9px  */
+  --text-2xs: 0.6875rem;   /* 11px badge */
+  --text-13: 0.8125rem;    /* 13px label */
+  --text-15: 0.9375rem;    /* 15px titolo card */
+  --text-h1: 1.625rem;     /* 26px titolo pagina */
+  --text-stat: 1.75rem;    /* 28px valori KPI */
+  --text-kpi: 2rem;        /* 32px valori anelli */
+
+  --radius-sm: 0.5rem;     /* 8  badge piccoli */
+  --radius-md: 0.75rem;    /* 12 controlli, icon button, input */
+  --radius-lg: 1rem;       /* 16 righe/sottocard */
+  --radius-xl: var(--radius); /* 22 card, sidebar */
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-text: var(--primary-text);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-text: var(--destructive-text);
+  --color-destructive-icon: var(--destructive-icon);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-warning-text: var(--warning-text);
+  --color-caution: var(--caution);
+  --color-memory: var(--memory);
+  --color-idle: var(--idle);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --font-heading: var(--font-sans);
+
+}
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+
+  html {
+    font-size: var(--app-font-size);
+  }
+
+  html,
+  body,
+  #app {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  body {
+    @apply bg-background text-foreground text-sm antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /*
+    Font e interlinea scelti dall'utente: applicati a #app ed ereditati.
+    Le classi Tailwind text-* portano un proprio line-height, quindi
+    l'interlinea va forzata sui discendenti; il font invece si eredita,
+    cosi' .font-mono (PID, byte, unit) resta monospace.
+  */
+  #app {
+    font-family: var(--app-font-family);
+  }
+
+  #app,
+  #app * {
+    line-height: var(--app-line-height) !important;
+  }
+
+  /* I controlli form non ereditano il font per default */
+  #app :where(button, input, select, textarea) {
+    font-family: inherit;
+  }
+}
+
+@layer components {
+  /* fondo della finestra: due bagliori molto tenui presi dal logo */
+  .nebula-backdrop {
+    background-color: var(--background);
+    background-image:
+      radial-gradient(900px 500px at 12% -10%, color-mix(in oklab, var(--primary) 12%, transparent), transparent 60%),
+      radial-gradient(700px 420px at 100% 0%, rgb(192 97 203 / 0.08), transparent 60%);
+  }
+  /* pallino "live" */
+  .live-dot { @apply size-[7px] rounded-full bg-success; box-shadow: 0 0 0 4px rgb(126 226 168 / 0.15); }
+}
+
+/* voce sidebar attiva: @utility per poterla usare con le varianti (data-[active=true]:nav-active) */
+@utility nav-active {
+  color: #fff;
+  background: linear-gradient(90deg, color-mix(in oklab, var(--primary) 20%, transparent), color-mix(in oklab, var(--primary) 8%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 25%, transparent);
+}
+
+/* Reduced motion (preferenza utente o di sistema) */
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
